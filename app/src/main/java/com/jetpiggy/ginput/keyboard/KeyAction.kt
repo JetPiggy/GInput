@@ -1,5 +1,7 @@
 package com.jetpiggy.ginput.keyboard
 
+import com.jetpiggy.ginput.clipboard.ClipContent
+import com.jetpiggy.ginput.clipboard.ImageRef
 import com.jetpiggy.ginput.cloudtext.CloudTool
 import com.jetpiggy.ginput.cloudtext.TextTask
 import com.jetpiggy.ginput.typing.PunctuationKey
@@ -21,6 +23,9 @@ sealed interface KeyAction {
     data class SplitSpace(val choice: SpaceChoice) : KeyAction
     data object Enter : KeyAction
     data object Delete : KeyAction
+
+    /** 長按 Delete 連續刪除的每一下；放手後才送出 RefreshCursorContext 查一次游標處的狀態。 */
+    data object DeleteRepeat : KeyAction
     data object Shift : KeyAction
     data class PickCandidate(val text: String) : KeyAction
     data class PickEnglish(val word: String) : KeyAction
@@ -59,9 +64,16 @@ sealed interface KeyAction {
     /** 把剪貼簿歷史的一項存成常用短語。 */
     data class SavePhrase(val text: String) : KeyAction
 
-    /** 從剪貼簿歷史刪除一項；不影響系統剪貼簿。 */
-    data class DeleteClipboardItem(val text: String) : KeyAction
+    /** 從剪貼簿歷史刪除一項（文字或圖片）；不影響系統剪貼簿。 */
+    data class DeleteClipboardItem(val content: ClipContent) : KeyAction
     data class DeletePhrase(val text: String) : KeyAction
+
+    /** 剪貼簿歷史或常用圖片的一張圖片：文字框接受這種圖片才會出現（Commit Content API）。 */
+    data class WriteImage(val image: ImageRef) : KeyAction
+
+    /** 把剪貼簿歷史的一張圖片存成常用圖片。 */
+    data class SaveImage(val name: String) : KeyAction
+    data class DeleteSavedImage(val name: String) : KeyAction
 
     /** 工具列的「剪貼簿」：打開剪貼簿面板。 */
     data object OpenClipboard : KeyAction
@@ -69,8 +81,14 @@ sealed interface KeyAction {
     /** 打開設定 App 的常用短語頁。 */
     data object ManagePhrases : KeyAction
 
+    /** 打開設定 App 的常用圖片頁。 */
+    data object ManageImages : KeyAction
+
     /** 游標滑動：steps 是負數向左，正數向右；select 就伸展選取（按住 Shift 時）。 */
     data class MoveCursor(val steps: Int, val select: Boolean = false) : KeyAction
+
+    /** 長按 Delete 連刪或游標滑動放手後，重新查詢一次游標處的自動大寫和智能全形標點。 */
+    data object RefreshCursorContext : KeyAction
 
     /** Delete 鍵向左掃：選取游標前 words 個字詞；wholeLine 就選取到行首。 */
     data class SelectBackward(val words: Int, val wholeLine: Boolean) : KeyAction
@@ -127,4 +145,7 @@ sealed interface KeyAction {
 
     /** 調整高度模式改了鍵盤高度：存入直向或打橫（landscape）的百分比。 */
     data class SetKeyboardHeight(val landscape: Boolean, val percent: Int) : KeyAction
+
+    /** 開關分體鍵盤或調整中縫闊度的百分比（gapPercent 為 null 時沿用已存的闊度）。 */
+    data class SetSplitKeyboard(val enabled: Boolean, val gapPercent: Int? = null) : KeyAction
 }

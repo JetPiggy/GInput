@@ -1232,4 +1232,319 @@ class TypingSessionTest {
         assertEquals(null, session.state.characterFix)
         assertEquals("hivdofhi", session.state.composition)
     }
+
+    @Test
+    fun asyncCursorContextUpdatesStateWithoutBlockingTheAction() {
+        var syncReads = 0
+        val editor = object : Editor by FakeEditor("你好") {
+            override fun capsModeAtCursor(): Boolean {
+                syncReads++
+                return true
+            }
+
+            override fun textBeforeCursor(length: Int): String {
+                syncReads++
+                return "你好"
+            }
+        }
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver -> pending += deliver },
+        ).also { it.start() }
+
+        // 啟動和刪除都經由背景查詢，不會同步阻塞呼叫 editor。
+        assertEquals(0, syncReads)
+        assertEquals(1, pending.size)
+        pending.removeLast().invoke(CursorContext(capsMode = false, textBefore = "你好"))
+        assertTrue(session.state.fullWidthPunctuation)
+        assertEquals(ShiftState.Off, session.state.shift)
+
+        session.delete()
+        assertEquals(0, syncReads)
+        assertEquals(1, pending.size)
+        // 刪除後樂觀保留前面的中文字，背景回覆才把自動大寫打開。
+        assertTrue(session.state.fullWidthPunctuation)
+        pending.removeLast().invoke(CursorContext(capsMode = true, textBefore = ""))
+        assertEquals(ShiftState.Auto, session.state.shift)
+        assertFalse(session.state.fullWidthPunctuation)
+    }
+
+    @Test
+    fun staleAsyncCursorContextIsIgnoredAfterNewerActionShiftOrFinish() {
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            FakeEditor(), FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver -> pending += deliver },
+        ).also { it.start() }
+
+        val fromStart = pending.removeLast()
+        // 使用者先手動開 Shift，較早的背景查詢遲到不應蓋過。
+        session.shift()
+        assertEquals(ShiftState.OneShot, session.state.shift)
+        fromStart(CursorContext(capsMode = false, textBefore = "你好"))
+        assertEquals(ShiftState.OneShot, session.state.shift)
+        assertFalse(session.state.fullWidthPunctuation)
+
+        // 按鍵後舊查詢遲到也不應套用。
+        session.delete()
+        val fromFirstDelete = pending.removeLast()
+        session.delete()
+        val fromSecondDelete = pending.removeLast()
+        fromFirstDelete(CursorContext(capsMode = true, textBefore = "你好"))
+        assertEquals(ShiftState.OneShot, session.state.shift)
+        assertFalse(session.state.fullWidthPunctuation)
+
+        // finish 之後遲到的查詢同樣略過。
+        session.finish()
+        fromSecondDelete(CursorContext(capsMode = true, textBefore = "你好"))
+        assertFalse(session.state.fullWidthPunctuation)
+    }
+
+    @Test
+    fun nullCursorContextFromATimeoutPreservesOptimisticPunctuation() {
+        val editor = FakeEditor("你好")
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver -> pending += deliver },
+        ).also { it.start() }
+        pending.removeLast().invoke(CursorContext(capsMode = false, textBefore = "你好"))
+        assertTrue(session.state.fullWidthPunctuation)
+
+        // 刪除一個字後對方 App 逾時（回傳 null）：仍保留樂觀推算的「你」，標點維持全形。
+        session.delete()
+        pending.removeLast().invoke(CursorContext(capsMode = null, textBefore = null))
+        assertTrue(session.state.fullWidthPunctuation)
+        session.punctuation(PunctuationKey.Comma)
+        assertEquals("你，", editor.text)
+    }
+
+    @Test
+    fun deferredDeleteAndCursorSlideOnlyQueryContextWhenRefreshed() {
+        var queries = 0
+        val session = TypingSession(
+            FakeEditor("你好世界"), FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver ->
+                queries++
+                deliver(CursorContext(capsMode = false, textBefore = "你好"))
+            },
+        ).also { it.start() }
+        assertEquals(1, queries)
+
+        session.delete(refreshContext = false)
+        session.delete(refreshContext = false)
+        session.moveCursor(-1, refreshContext = false)
+        assertEquals(1, queries)
+
+        session.refreshCursorContext()
+        assertEquals(2, queries)
+    }
+
+    @Test
+    fun movingTheCursorViaSelectionChangedRefreshesCursorContext() {
+        val editor = FakeEditor("你好 hi")
+        var queries = 0
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver ->
+                queries++
+                deliver(CursorContext(capsMode = editor.cursor == 0, textBefore = editor.textBeforeCursor(200)))
+            },
+        ).also { it.start() }
+        assertEquals(1, queries)
+        assertFalse(session.state.fullWidthPunctuation)
+
+        editor.cursor = 2
+        session.selectionChanged(2, 2, -1, -1)
+        assertEquals(2, queries)
+        assertTrue(session.state.fullWidthPunctuation)
+
+        // 游標沒有再移動，重複回報不重查。
+        session.selectionChanged(2, 2, -1, -1)
+        assertEquals(2, queries)
+    }
+
+    @Test
+    fun actionsAfterFinishReviveCursorContextUpdates() {
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            FakeEditor(), FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver -> pending += deliver },
+        ).also { it.start() }
+        pending.removeLast().invoke(CursorContext(capsMode = false, textBefore = ""))
+
+        // 模擬貼上圖片呼叫 finish() 後繼續留在同一個 session 打字。
+        session.finish()
+        session.space()
+        assertEquals(1, pending.size)
+        pending.removeLast().invoke(CursorContext(capsMode = true, textBefore = "你好"))
+        assertEquals(ShiftState.Auto, session.state.shift)
+        assertTrue(session.state.fullWidthPunctuation)
+
+        session.selectionChanged(2, 2, -1, -1)
+        assertEquals(1, pending.size)
+    }
+
+    @Test
+    fun selectionChangedDuringDeferredDeleteOrSlideDoesNotQueryUntilReleased() {
+        val editor = FakeEditor("你好世界")
+        var queries = 0
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            readCursorContext = { _, _, deliver ->
+                queries++
+                deliver(CursorContext(capsMode = false, textBefore = editor.textBeforeCursor(200)))
+            },
+        ).also { it.start() }
+        assertEquals(1, queries)
+
+        // 模擬 Android 每次連刪或移游標後都回報 onUpdateSelection：延後期間不應觸發查詢。
+        session.delete(refreshContext = false)
+        session.selectionChanged(3, 3, -1, -1)
+        session.delete(refreshContext = false)
+        session.selectionChanged(2, 2, -1, -1)
+        session.moveCursor(-1, refreshContext = false)
+        session.selectionChanged(1, 1, -1, -1)
+        assertEquals(1, queries)
+
+        session.refreshCursorContext()
+        assertEquals(2, queries)
+        // 放手後同一位置的重複 onUpdateSelection 也不會多查一次。
+        session.selectionChanged(1, 1, -1, -1)
+        assertEquals(2, queries)
+    }
+
+    @Test
+    fun relatedSymbolsHideViaAsyncContextWithoutSyncEditorReads() {
+        var syncReads = 0
+        val base = FakeEditor("你好")
+        val editor = object : Editor by base {
+            override fun textBeforeCursor(length: Int): String {
+                syncReads++
+                return base.textBeforeCursor(length)
+            }
+        }
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            initialContext = CursorContext(capsMode = false, textBefore = "你好"),
+            readCursorContext = { _, _, deliver -> pending += deliver },
+            readTextBefore = { _, _ -> },
+        ).also { it.start() }
+        pending.clear()
+
+        session.punctuation(PunctuationKey.Comma)
+        assertEquals(listOf("，", ",", "、"), session.state.relatedSymbols)
+        assertEquals(0, syncReads)
+        pending.clear()
+
+        // 寫入標點後的游標回報仍在標點後面：保留相關符號。
+        session.selectionChanged(3, 3, -1, -1)
+        assertEquals(0, syncReads)
+        pending.removeLast().invoke(CursorContext(capsMode = false, textBefore = "你好，"))
+        assertEquals(listOf("，", ",", "、"), session.state.relatedSymbols)
+
+        // 使用者點到別處：背景讀回新位置文字後收起相關符號，全程零同步讀取。
+        session.selectionChanged(1, 1, -1, -1)
+        assertEquals(0, syncReads)
+        pending.removeLast().invoke(CursorContext(capsMode = false, textBefore = "你"))
+        assertTrue(session.state.relatedSymbols.isEmpty())
+    }
+
+    @Test
+    fun initialContextAndOptimisticAutoCapWorkBeforeAsyncReplies() {
+        val editor = FakeEditor()
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            autoCapMode = AutoCapMode.Sentences,
+            initialContext = CursorContext(capsMode = true, textBefore = ""),
+            initialSelStart = 0,
+            initialSelEnd = 0,
+            readCursorContext = { _, _, deliver -> pending += deliver },
+            readTextBefore = { _, _ -> },
+        ).also { it.start() }
+
+        // 第一幀已直接處於自動大寫，而且初始相同位置的 onUpdateSelection 不會多查一次。
+        assertEquals(ShiftState.Auto, session.state.shift)
+        assertEquals(1, pending.size)
+        session.selectionChanged(0, 0, -1, -1)
+        assertEquals(1, pending.size)
+        pending.clear()
+
+        // 背景完全未回覆前快速連續打完一句加空格，下一句首字母仍然即時自動大寫。
+        session.type("hi")
+        session.punctuation(PunctuationKey.Period)
+        session.space()
+        assertEquals(ShiftState.Auto, session.state.shift)
+        session.type("ok")
+        session.space()
+        assertEquals("Hi. Ok ", editor.text)
+    }
+
+    @Test
+    fun jumpingToStartOfFieldClearsStaleContinuousTypingContextImmediately() {
+        settings = continuousSettings
+        val engine = continuousEngine(pairs = PairMemory(listOf(LearnedPair("我", "好", 1))))
+        val pending = mutableListOf<(CursorContext) -> Unit>()
+        val session = TypingSession(
+            FakeEditor("我"), FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            initialContext = CursorContext(capsMode = false, textBefore = "我"),
+            readCursorContext = { _, _, deliver -> pending += deliver },
+            readTextBefore = { _, _ -> },
+        ).also { it.start() }
+        pending.clear()
+
+        // 點回文字框開頭 (0, 0) 後不等背景回覆即刻打字，不應誤用舊位置的「我」做上文。
+        session.selectionChanged(0, 0, -1, -1)
+        session.type("vdof")
+        assertEquals("妹你", session.candidateTexts.first())
+    }
+
+    @Test
+    fun asyncRelatedSymbolBackwardSwipeAndAutoSpaceRemainSafeUnderConcurrency() {
+        val editor = FakeEditor("你好")
+        val textChecks = mutableListOf<(String?) -> Unit>()
+        val backwardChecks = mutableListOf<(BackwardContext?) -> Unit>()
+        val session = TypingSession(
+            editor, FieldKind.Text, true, { settings }, { engine }, clock = { now },
+            initialContext = CursorContext(capsMode = false, textBefore = "你好"),
+            readCursorContext = { _, _, _ -> },
+            readTextBefore = { _, deliver -> textChecks += deliver },
+            readBackwardContext = { deliver -> backwardChecks += deliver },
+        ).also { it.start() }
+
+        // 換相關符號查詢未回來之前使用者已繼續打字：遲到的回呼不可亂刪新打的字。
+        session.punctuation(PunctuationKey.Period)
+        session.relatedSymbol("……")
+        assertEquals(1, textChecks.size)
+        session.type("a")
+        textChecks.removeLast().invoke("。")
+        assertEquals("你好。a", editor.text)
+        session.delete()
+
+        // 向左掃在背景讀位置期間連續掃過多格，讀回後直接套用最新格數；若先放手則安全取消。
+        session.selectBackward(1, wholeLine = false)
+        session.selectBackward(2, wholeLine = false)
+        assertEquals(1, backwardChecks.size)
+        backwardChecks.removeLast().invoke(BackwardContext(editor.cursor, editor.textBeforeCursor(1000)))
+        assertEquals("好。", editor.selected)
+        session.finishBackwardSelection(delete = true)
+        assertEquals("你", editor.text)
+
+        session.selectBackward(1, wholeLine = false)
+        session.finishBackwardSelection(delete = true)
+        backwardChecks.removeLast().invoke(BackwardContext(editor.cursor, editor.textBeforeCursor(1000)))
+        assertEquals("你", editor.text)
+
+        // 智能刪空格的背景核對會忽略已套用進文字框的組字前綴。
+        session.type("ok")
+        session.space()
+        session.type("ab")
+        assertEquals(1, textChecks.size)
+        textChecks.removeLast().invoke("你ok a")
+        session.candidate("明")
+        assertEquals("你ok明", editor.text)
+    }
 }

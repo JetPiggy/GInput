@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jetpiggy.ginput.settings.KeyboardHeight
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,25 @@ class KeyboardLayoutTest {
 
         assertEquals(38.dp, dimensions.barHeight)
         assertEquals(38.dp, dimensions.rowHeight)
+    }
+
+    @Test
+    fun numberRowSettingAppliesToPhoneLandscapeBarDigitsToo() {
+        assertTrue(KeyboardLayout.Phone.hasNumberRow(true))
+        assertFalse(KeyboardLayout.Phone.hasNumberRow(false))
+        assertFalse(KeyboardLayout.Phone.showsBarDigits(true))
+        assertTrue(KeyboardLayout.Phone.voiceInputInBar)
+
+        assertFalse(KeyboardLayout.PhoneLandscape.hasNumberRow(true))
+        assertFalse(KeyboardLayout.PhoneLandscape.hasNumberRow(false))
+        assertTrue(KeyboardLayout.PhoneLandscape.showsBarDigits(true))
+        assertFalse(KeyboardLayout.PhoneLandscape.showsBarDigits(false))
+        assertFalse(KeyboardLayout.PhoneLandscape.voiceInputInBar)
+
+        assertTrue(KeyboardLayout.Tablet.hasNumberRow(true))
+        assertFalse(KeyboardLayout.Tablet.hasNumberRow(false))
+        assertFalse(KeyboardLayout.Tablet.showsBarDigits(true))
+        assertTrue(KeyboardLayout.Tablet.voiceInputInBar)
     }
 
     @Test

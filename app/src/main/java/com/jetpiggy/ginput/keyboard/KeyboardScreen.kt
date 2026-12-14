@@ -40,6 +40,7 @@ import com.jetpiggy.ginput.handwriting.InkStrokes
 import com.jetpiggy.ginput.settings.KeyLabels
 import com.jetpiggy.ginput.settings.KeyboardHeight
 import com.jetpiggy.ginput.settings.KeyboardSettings
+import com.jetpiggy.ginput.settings.SplitGap
 import com.jetpiggy.ginput.settings.SplitSpaceOrder
 import com.jetpiggy.ginput.typing.FieldKind
 import com.jetpiggy.ginput.typing.KeyboardState
@@ -119,16 +120,25 @@ fun KeyboardScreen(
     ) {
         KeyboardContent(
             state, settings, field, emojiCategories, recentEmoji, clipboard, onKey, navigationBar, voiceInput, cloudText,
-            handwritingEnabled, handwriting, onHandwritingInk, onUsage, whatsNew, settingsBadge, layout, canSwitchInputMethod,
+            handwritingEnabled, handwriting, onHandwritingInk, onUsage, whatsNew, settingsBadge, layout,
+            isLandscape = landscape,
+            canSwitchInputMethod = canSwitchInputMethod,
             adjustment = adjustment,
             onAdjustHeight = { open ->
                 adjustment = if (open) {
-                    HeightAdjustment(settings.height.percent(landscape), maxHeightPercent(layout, settings.numberRow, screenHeight))
+                    HeightAdjustment(
+                        initial = settings.height.percent(landscape),
+                        max = maxHeightPercent(layout, settings.numberRow, screenHeight),
+                        canSplit = landscape,
+                        initialSplit = settings.splitKeyboard,
+                        initialGapPercent = settings.splitGapPercent,
+                    )
                 } else {
                     null
                 }
             },
             onSaveHeight = { onKey(KeyAction.SetKeyboardHeight(landscape, it)) },
+            onSaveSplit = { enabled, gapPercent -> onKey(KeyAction.SetSplitKeyboard(enabled, gapPercent)) },
             colors = settings.theme.colors(dark),
         )
     }
@@ -153,12 +163,15 @@ private fun KeyboardContent(
     whatsNew: Boolean,
     settingsBadge: Boolean,
     layout: KeyboardLayout,
+    isLandscape: Boolean,
     canSwitchInputMethod: Boolean,
     /** 打開了的調整高度模式；沒有打開是 null。 */
     adjustment: HeightAdjustment?,
     onAdjustHeight: (open: Boolean) -> Unit,
     /** 存入目前方向的鍵盤高度（百分比）。 */
     onSaveHeight: (Int) -> Unit,
+    /** 存入分體鍵盤的開關和中縫闊度（百分比）。 */
+    onSaveSplit: (enabled: Boolean, gapPercent: Int) -> Unit,
     colors: KeyboardColors,
 ) {
     val previews = LocalKeyPreview.current
@@ -168,8 +181,8 @@ private fun KeyboardContent(
     // 組字一變（包括選了字），候選字格和長按後的確認就收起。
     var gridOpen by remember(state.composition) { mutableStateOf(false) }
     var prompt by remember(state.composition) { mutableStateOf<BarPrompt?>(null) }
-    // 手機橫向版面按了工具鍵，候選列暫時換成工具列；換了頁面也收起。
-    var toolsOpen by remember(field, page) { mutableStateOf(false) }
+    // 手機橫向版面開着數字行時，按了工具鍵才暫時把候選列換成工具列；關了數字行、換了文字框或頁面就收起。
+    var toolsOpen by remember(field, page, settings.numberRow) { mutableStateOf(false) }
     // 按任何鍵都會關上選單、確認和工具列。
     val handle: (KeyAction) -> Unit = { action ->
         menu = null
@@ -180,16 +193,27 @@ private fun KeyboardContent(
         onKey(action)
     }
     val currentHandle by rememberUpdatedState(handle)
+    val currentOnKey by rememberUpdatedState(onKey)
     val currentOnUsage by rememberUpdatedState(onUsage)
     val slide = remember {
         CursorSlide(
             onMove = { steps, select -> currentHandle(KeyAction.MoveCursor(steps, select)) },
             onStart = { currentOnUsage(UsageEvent.CursorSwipe) },
+            onEnd = { currentOnKey(KeyAction.RefreshCursorContext) },
         )
     }
-    // 手機橫向版面沒有獨立的數字行，數字在候選列空閒時顯示。
-    val landscape = layout == KeyboardLayout.PhoneLandscape
-    val numberRow = settings.numberRow && !landscape
+    // 手機橫向版面沒有獨立的數字行：開着數字行時數字在候選列空閒時顯示，關了就直接顯示工具列。
+    val phoneLandscape = layout == KeyboardLayout.PhoneLandscape
+    val numberRow = layout.hasNumberRow(settings.numberRow)
+    val barDigits = layout.showsBarDigits(settings.numberRow)
+    val effectiveSplit = if (adjustment?.canSplit == true) adjustment.split else settings.splitKeyboard
+    val effectiveGap = if (adjustment?.canSplit == true) adjustment.gapPercent else settings.splitGapPercent
+    val showingWhatsNew = whatsNew && field != FieldKind.Password
+    val showingGrid = gridOpen && state.candidates.isNotEmpty()
+    val onTypingPage = page == Page.Letters || page == Page.Symbols || page == Page.MoreSymbols
+    val canPinchSplit = isLandscape && !field.usesNumberPad && !showingWhatsNew && !showingGrid && onTypingPage
+    val splitActive = canPinchSplit && effectiveSplit
+    val splitGap = effectiveGap.takeIf { splitActive }
     // 按鍵區（不計候選列）的高度。候選字格、各個面板和 123 頁用同一高度，切換時鍵盤不會跳動。
     val dimensions = LocalKeyboardDimensions.current
     val keyArea = dimensions.rowHeight * 4 + if (numberRow) dimensions.numberRowHeight else 0.dp
@@ -199,7 +223,7 @@ private fun KeyboardContent(
     val cutoutLeft = with(density) { navigationBar.cutout.left.toDp() }
     val cutoutRight = with(density) { navigationBar.cutout.right.toDp() }
     // 系統沒有顯示輸入法的按鈕時，側欄才有收起鍵盤和切換輸入法。
-    val sideSystemKeys = landscape && !navigationBar.systemButtons
+    val sideSystemKeys = phoneLandscape && !navigationBar.systemButtons
     val area = remember { KeyboardArea() }
     // 手寫板的筆跡；換了文字框或收起了鍵盤就丟掉。
     val inkPad = remember(field, handwriting.hidden) { InkPad() }
@@ -222,22 +246,30 @@ private fun KeyboardContent(
                 .fillMaxWidth()
                 .keyboardArea(area)
                 .keyboardBackground(colors)
-                .navigationBarSpace(navigationBar, bottomGap = if (landscape) LandscapeBottomGap else null)
+                .navigationBarSpace(navigationBar, bottomGap = if (phoneLandscape) LandscapeBottomGap else null)
                 .onGloballyPositioned {
                     origin = it.positionInRoot()
                     width = it.size.width.toFloat()
                 },
         ) {
             KeyboardColumns(
-                leftWidth = if (landscape) sideColumnWidth(cutoutLeft) else cutoutLeft,
-                rightWidth = if (landscape) sideColumnWidth(cutoutRight) else cutoutRight,
-                middleMaxWidth = if (layout == KeyboardLayout.Tablet) TabletMaxWidth else Dp.Infinity,
+                leftWidth = when {
+                    phoneLandscape -> sideColumnWidth(cutoutLeft, compact = splitActive)
+                    layout == KeyboardLayout.Tablet && splitActive -> maxOf(cutoutLeft, TabletSplitEdgeMargin)
+                    else -> cutoutLeft
+                },
+                rightWidth = when {
+                    phoneLandscape -> sideColumnWidth(cutoutRight, compact = splitActive)
+                    layout == KeyboardLayout.Tablet && splitActive -> maxOf(cutoutRight, TabletSplitEdgeMargin)
+                    else -> cutoutRight
+                },
+                middleMaxWidth = if (layout == KeyboardLayout.Tablet && !splitActive) TabletMaxWidth else Dp.Infinity,
                 blockSides = layout != KeyboardLayout.Phone,
                 left = {
-                    if (landscape) {
+                    if (phoneLandscape) {
                         LeftSideColumn(
                             cutout = cutoutLeft,
-                            toolsKey = !field.usesNumberPad,
+                            toolsKey = barDigits && !field.usesNumberPad,
                             toolsOpen = toolsOpen,
                             settingsBadge = settingsBadge,
                             switchInputMethod = sideSystemKeys && canSwitchInputMethod,
@@ -255,7 +287,7 @@ private fun KeyboardContent(
                     }
                 },
                 right = {
-                    if (landscape) {
+                    if (phoneLandscape) {
                         // 數字鍵盤沒有候選列，提示不了啟用語音輸入法，所以只在可以用時顯示。
                         RightSideColumn(
                             cutout = cutoutRight,
@@ -289,9 +321,15 @@ private fun KeyboardContent(
                                 keyArea = keyArea,
                                 colors = colors,
                                 onSave = onSaveHeight,
+                                onSaveSplit = onSaveSplit,
                                 onReset = {
                                     adjustment.percent = minOf(KeyboardHeight.STANDARD, adjustment.max)
                                     onSaveHeight(KeyboardHeight.STANDARD)
+                                    if (adjustment.canSplit) {
+                                        adjustment.split = false
+                                        adjustment.gapPercent = SplitGap.DEFAULT
+                                        onSaveSplit(false, SplitGap.DEFAULT)
+                                    }
                                 },
                                 onDone = { onAdjustHeight(false) },
                             )
@@ -301,8 +339,10 @@ private fun KeyboardContent(
                             menu = menu,
                             prompt = prompt,
                             gridOpen = gridOpen,
-                            toolsOpen = toolsOpen,
-                            digits = landscape,
+                            toolsOpen = toolsOpen && barDigits,
+                            digits = barDigits,
+                            splitGapPercent = splitGap.takeIf { barDigits },
+                            voiceInBar = layout.voiceInputInBar,
                             voiceInput = voiceInput,
                             settingsBadge = settingsBadge,
                             cloudTools = field != FieldKind.Password,
@@ -339,14 +379,15 @@ private fun KeyboardContent(
                                 prompt = null
                                 gridOpen = false
                                 toolsOpen = false
+                                if (!onTypingPage) page = Page.Letters
                                 onAdjustHeight(true)
                             },
                         )
                         when {
                             // 密碼欄位不顯示，等下次在一般文字框打開鍵盤。
-                            whatsNew && field != FieldKind.Password ->
+                            showingWhatsNew ->
                                 WhatsNewPanel(keyArea, colors, onDismiss = { handle(KeyAction.DismissWhatsNew) })
-                            gridOpen && state.candidates.isNotEmpty() ->
+                            showingGrid ->
                                 CandidateGrid(state, keyArea, colors, handle, onAskForget = { prompt = BarPrompt.Forget(it) })
                             page == Page.Emoji -> EmojiPanel(
                                 categories = emojiCategories,
@@ -364,13 +405,14 @@ private fun KeyboardContent(
                                 onKey = { action ->
                                     handle(action)
                                     // 寫入一項或貼上之後回到字母頁。
-                                    if (action is KeyAction.WriteClipboardItem || action is KeyAction.WritePhrase || action == KeyAction.Paste) {
+                                    if (
+                                        action is KeyAction.WriteClipboardItem || action is KeyAction.WritePhrase ||
+                                        action is KeyAction.WriteImage || action == KeyAction.Paste
+                                    ) {
                                         page = Page.Letters
                                     }
                                 },
-                                onLongPress = { tab, text ->
-                                    prompt = if (tab == ClipboardTab.History) BarPrompt.ClipboardItem(text) else BarPrompt.Phrase(text)
-                                },
+                                onPrompt = { prompt = it },
                                 // 長按後的確認只關於面板裏的項目，離開面板就收起。
                                 onBackToLetters = {
                                     prompt = null
@@ -405,47 +447,64 @@ private fun KeyboardContent(
                                 onBackToLetters = { page = Page.Letters },
                             )
                             else -> TypingKeys(slide) {
-                                when (page) {
-                                    Page.Symbols -> FillRows(keyArea) {
-                                        SymbolRows(
-                                            rows = CommonSymbols,
-                                            state = state,
-                                            switchLabel = stringResource(R.string.key_more),
-                                            switchDescription = stringResource(R.string.key_more_symbols),
-                                            colors = colors,
-                                            onKey = handle,
-                                            onSwitch = { page = Page.MoreSymbols },
-                                        )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .splitPinchGesture(
+                                            enabled = canPinchSplit,
+                                            currentlySplit = effectiveSplit,
+                                            slide = slide,
+                                            onSplitChange = { next ->
+                                                if (adjustment?.canSplit == true) adjustment.split = next
+                                                onSaveSplit(next, effectiveGap)
+                                            },
+                                        ),
+                                ) {
+                                    when (page) {
+                                        Page.Symbols -> FillRows(keyArea) {
+                                            SymbolRows(
+                                                rows = CommonSymbols,
+                                                state = state,
+                                                switchLabel = stringResource(R.string.key_more),
+                                                switchDescription = stringResource(R.string.key_more_symbols),
+                                                splitGap = splitGap,
+                                                colors = colors,
+                                                onKey = handle,
+                                                onSwitch = { page = Page.MoreSymbols },
+                                            )
+                                        }
+                                        Page.MoreSymbols -> FillRows(keyArea) {
+                                            SymbolRows(
+                                                rows = MoreSymbols,
+                                                state = state,
+                                                switchLabel = stringResource(R.string.key_common),
+                                                switchDescription = stringResource(R.string.key_common_symbols),
+                                                splitGap = splitGap,
+                                                colors = colors,
+                                                onKey = handle,
+                                                onSwitch = { page = Page.Symbols },
+                                            )
+                                        }
+                                        else -> LetterRows(state.shift, settings, numberRow, splitGap, colors, handle)
                                     }
-                                    Page.MoreSymbols -> FillRows(keyArea) {
-                                        SymbolRows(
-                                            rows = MoreSymbols,
-                                            state = state,
-                                            switchLabel = stringResource(R.string.key_common),
-                                            switchDescription = stringResource(R.string.key_common_symbols),
-                                            colors = colors,
-                                            onKey = handle,
-                                            onSwitch = { page = Page.Symbols },
-                                        )
-                                    }
-                                    else -> LetterRows(state.shift, settings, numberRow, colors, handle)
+                                    BottomRow(
+                                        field = field,
+                                        lettersShown = page == Page.Letters,
+                                        fullWidth = state.fullWidthPunctuation,
+                                        // 密碼這類不打中文的欄位，空白鍵不分邊。
+                                        splitSpace = settings.splitSpace.takeIf { field.allowsChinese },
+                                        splitGap = splitGap,
+                                        colors = colors,
+                                        onKey = handle,
+                                        onOpenEmoji = { page = Page.Emoji },
+                                        onSwitchPage = { page = if (page == Page.Letters) Page.Symbols else Page.Letters },
+                                        onOpenMenu = {
+                                            onUsage(UsageEvent.PunctuationMenu)
+                                            toolsOpen = false
+                                            menu = BarMenu(Punctuation.more(state.fullWidthPunctuation)) { KeyAction.Text(it) }
+                                        },
+                                    )
                                 }
-                                BottomRow(
-                                    field = field,
-                                    lettersShown = page == Page.Letters,
-                                    fullWidth = state.fullWidthPunctuation,
-                                    // 密碼這類不打中文的欄位，空白鍵不分邊。
-                                    splitSpace = settings.splitSpace.takeIf { field.allowsChinese },
-                                    colors = colors,
-                                    onKey = handle,
-                                    onOpenEmoji = { page = Page.Emoji },
-                                    onSwitchPage = { page = if (page == Page.Letters) Page.Symbols else Page.Letters },
-                                    onOpenMenu = {
-                                        onUsage(UsageEvent.PunctuationMenu)
-                                        toolsOpen = false
-                                        menu = BarMenu(Punctuation.more(state.fullWidthPunctuation)) { KeyAction.Text(it) }
-                                    },
-                                )
                             }
                         }
                     }
@@ -485,49 +544,99 @@ private fun LetterRows(
     settings: KeyboardSettings,
     /** 開了數字行；手機橫向版面一律沒有。 */
     numberRow: Boolean,
+    splitGap: Int?,
     colors: KeyboardColors,
     onKey: (KeyAction) -> Unit,
 ) {
-    if (numberRow) NumberRow(colors, onKey)
-    QWERTY_ROWS.forEachIndexed { index, letters ->
-        KeyRow {
-            when (index) {
-                1 -> Spacer(Modifier.weight(0.5f))
-                2 -> ShiftKey(shift, colors, onKey)
-            }
-            for (letter in letters) {
-                // 有數字行就不用長按字母打數字。
-                val digit = if (numberRow) null else topRowDigit(letter)
-                LetterKey(
-                    letter = letter,
-                    uppercase = shift.uppercase,
-                    labels = if (settings.radicals) settings.labels else KeyLabels.LettersOnly,
-                    colors = colors,
-                    onTap = { onKey(KeyAction.Letter(letter)) },
-                    digit = digit,
-                    digitHints = !numberRow,
-                    onLongPress = digit?.let { d -> { onKey(KeyAction.Text(d.toString())) } },
-                )
-            }
-            when (index) {
-                1 -> Spacer(Modifier.weight(0.5f))
-                2 -> DeleteKey(colors, weight = 1.5f, onKey = onKey)
+    @Composable
+    fun RowScope.letterKeys(letters: String) {
+        for (letter in letters) {
+            // 有數字行就不用長按字母打數字。
+            val digit = if (numberRow) null else topRowDigit(letter)
+            LetterKey(
+                letter = letter,
+                uppercase = shift.uppercase,
+                labels = if (settings.radicals) settings.labels else KeyLabels.LettersOnly,
+                colors = colors,
+                onTap = { onKey(KeyAction.Letter(letter)) },
+                digit = digit,
+                digitHints = !numberRow,
+                onLongPress = digit?.let { d -> { onKey(KeyAction.Text(d.toString())) } },
+            )
+        }
+    }
+
+    if (numberRow) NumberRow(colors, splitGap, onKey)
+    if (splitGap == null) {
+        QWERTY_ROWS.forEachIndexed { index, letters ->
+            KeyRow {
+                when (index) {
+                    1 -> Spacer(Modifier.weight(0.5f))
+                    2 -> ShiftKey(shift, colors, onKey)
+                }
+                letterKeys(letters)
+                when (index) {
+                    1 -> Spacer(Modifier.weight(0.5f))
+                    2 -> DeleteKey(colors, weight = 1.5f, onKey = onKey)
+                }
             }
         }
+    } else {
+        SplitKeyRow(
+            gapPercent = splitGap,
+            left = { letterKeys("qwert") },
+            right = { letterKeys("yuiop") },
+        )
+        SplitKeyRow(
+            gapPercent = splitGap,
+            left = {
+                Spacer(Modifier.weight(0.25f))
+                letterKeys("asdfg")
+            },
+            right = {
+                Spacer(Modifier.weight(0.45f))
+                letterKeys("hjkl")
+                Spacer(Modifier.weight(0.35f))
+            },
+        )
+        // 按 Gboard 的分體切法，左右兩半都保留 B（月），左右手拇指都按得到。
+        SplitKeyRow(
+            gapPercent = splitGap,
+            left = {
+                ShiftKey(shift, colors, onKey, weight = 1.35f)
+                letterKeys("zxcvb")
+            },
+            right = {
+                letterKeys("bnm")
+                DeleteKey(colors, weight = 1.45f, onKey = onKey)
+            },
+        )
     }
 }
 
-/** 數字行：字母上面常駐的一行數字鍵，設定裏開啟；比其他行矮。 */
+/** 數字行：字母上面常駐的一行數字鍵，設定裏開啟；比其他行矮。分體時拆成左 1–5、右 6–0。 */
 @Composable
-private fun NumberRow(colors: KeyboardColors, onKey: (KeyAction) -> Unit) {
+private fun NumberRow(colors: KeyboardColors, splitGap: Int?, onKey: (KeyAction) -> Unit) {
     val dimensions = LocalKeyboardDimensions.current
-    KeyRow(height = dimensions.numberRowHeight) {
-        for (digit in "1234567890") {
+    @Composable
+    fun RowScope.digitKeys(digits: String) {
+        for (digit in digits) {
             val text = digit.toString()
             Key(colors, weight = 1f, description = text, preview = text, onTap = { onKey(KeyAction.Text(text)) }) {
                 KeyLabel(text, colors, fontSize = dimensions.numberRowSize)
             }
         }
+    }
+
+    if (splitGap == null) {
+        KeyRow(height = dimensions.numberRowHeight) { digitKeys("1234567890") }
+    } else {
+        SplitKeyRow(
+            gapPercent = splitGap,
+            height = dimensions.numberRowHeight,
+            left = { digitKeys("12345") },
+            right = { digitKeys("67890") },
+        )
     }
 }
 
@@ -537,10 +646,11 @@ private fun RowScope.ShiftKey(
     shift: ShiftState,
     colors: KeyboardColors,
     onKey: (KeyAction) -> Unit,
+    weight: Float = 1.5f,
 ) {
     Key(
         colors,
-        weight = 1.5f,
+        weight = weight,
         description = stringResource(R.string.key_shift),
         style = when (shift) {
             ShiftState.Off -> KeyStyle.Function
@@ -575,31 +685,61 @@ private fun SymbolRows(
     state: KeyboardState,
     switchLabel: String,
     switchDescription: String,
+    splitGap: Int?,
     colors: KeyboardColors,
     onKey: (KeyAction) -> Unit,
     onSwitch: () -> Unit,
 ) {
+    @Composable
+    fun RowScope.switchKey(weight: Float) {
+        Key(colors, weight = weight, description = switchDescription, style = KeyStyle.Function, onTap = onSwitch) {
+            FunctionLabel(switchLabel, colors)
+        }
+    }
+
+    @Composable
+    fun RowScope.symbolKeys(symbols: List<String>) {
+        for (symbol in symbols) {
+            // 智能全形標點的鍵：標示和打出的都跟前一個字。
+            val smart = PunctuationKey.ofHalfWidth(symbol)
+            val shown = smart?.let(state::punctuation) ?: symbol
+            val action = smart?.let { KeyAction.SmartPunctuation(it) } ?: KeyAction.Text(symbol)
+            Key(colors, weight = 1f, description = shown, preview = shown, onTap = { onKey(action) }) {
+                KeyLabel(shown, colors, fontSize = if (shown.length > 1) 14.sp else 20.sp)
+            }
+        }
+    }
+
     rows.forEachIndexed { index, symbols ->
         val last = index == rows.lastIndex
-        KeyRow {
-            if (last) {
-                Key(colors, weight = 1.5f, description = switchDescription, style = KeyStyle.Function, onTap = onSwitch) {
-                    FunctionLabel(switchLabel, colors)
-                }
+        if (splitGap == null) {
+            KeyRow {
+                if (last) switchKey(weight = 1.5f)
+                val margin = (10f - symbols.size - if (last) 3f else 0f) / 2f
+                if (margin > 0f) Spacer(Modifier.weight(margin))
+                symbolKeys(symbols)
+                if (margin > 0f) Spacer(Modifier.weight(margin))
+                if (last) DeleteKey(colors, weight = 1.5f, onKey = onKey)
             }
-            val margin = (10f - symbols.size - if (last) 3f else 0f) / 2f
-            if (margin > 0f) Spacer(Modifier.weight(margin))
-            for (symbol in symbols) {
-                // 智能全形標點的鍵：標示和打出的都跟前一個字。
-                val smart = PunctuationKey.ofHalfWidth(symbol)
-                val shown = smart?.let(state::punctuation) ?: symbol
-                val action = smart?.let { KeyAction.SmartPunctuation(it) } ?: KeyAction.Text(symbol)
-                Key(colors, weight = 1f, description = shown, preview = shown, onTap = { onKey(action) }) {
-                    KeyLabel(shown, colors, fontSize = if (shown.length > 1) 14.sp else 20.sp)
-                }
-            }
-            if (margin > 0f) Spacer(Modifier.weight(margin))
-            if (last) DeleteKey(colors, weight = 1.5f, onKey = onKey)
+        } else {
+            val mid = (symbols.size + 1) / 2
+            val leftSymbols = symbols.subList(0, mid)
+            val rightSymbols = symbols.subList(mid, symbols.size)
+            SplitKeyRow(
+                gapPercent = splitGap,
+                left = {
+                    if (last) switchKey(weight = 1.35f)
+                    symbolKeys(leftSymbols)
+                },
+                right = {
+                    val pad = if (!last && rightSymbols.size < 5) (5f - rightSymbols.size) / 2f else 0f
+                    if (pad > 0f) Spacer(Modifier.weight(pad))
+                    if (last) Spacer(Modifier.weight(0.35f))
+                    symbolKeys(rightSymbols)
+                    if (pad > 0f) Spacer(Modifier.weight(pad))
+                    if (last) DeleteKey(colors, weight = 1.45f, onKey = onKey)
+                },
+            )
         }
     }
 }
@@ -610,22 +750,28 @@ private fun BottomRow(
     lettersShown: Boolean,
     fullWidth: Boolean,
     splitSpace: SplitSpaceOrder?,
+    splitGap: Int?,
     colors: KeyboardColors,
     onKey: (KeyAction) -> Unit,
     onOpenEmoji: () -> Unit,
     onSwitchPage: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
-    KeyRow(bottom = true) {
+    @Composable
+    fun RowScope.pageSwitchKey(weight: Float) {
         Key(
             colors,
-            weight = 1.5f,
+            weight = weight,
             description = stringResource(if (lettersShown) R.string.key_symbols else R.string.key_letters),
             style = KeyStyle.Function,
             onTap = onSwitchPage,
         ) {
             FunctionLabel(if (lettersShown) "123" else "ABC", colors)
         }
+    }
+
+    @Composable
+    fun RowScope.emojiKey() {
         Key(
             colors,
             weight = 1f,
@@ -637,46 +783,56 @@ private fun BottomRow(
         ) {
             KeyIcon(R.drawable.ic_mood, colors.label)
         }
-        // 電郵欄位：@ 在空白鍵左邊，只有「.」，.com 在打「.」之後的相關符號。網址欄位用一般的「，」「。」鍵（出半形）。
-        if (field == FieldKind.Email) {
-            Key(colors, weight = 1f, description = "@", preview = "@", onTap = { onKey(KeyAction.Text("@")) }) {
-                KeyLabel("@", colors)
-            }
-            SpaceKey(colors, weight = 4f, onKey = onKey, split = splitSpace)
-            Key(colors, weight = 1f, description = ".", preview = ".", onTap = { onKey(KeyAction.Text(".")) }) {
-                KeyLabel(".", colors)
-            }
-        } else {
-            SpaceKey(colors, weight = 4f, onKey = onKey, split = splitSpace)
-            val comma = if (fullWidth) "，" else ","
-            val period = if (fullWidth) "。" else "."
-            val more = stringResource(R.string.key_more_punctuation)
-            Key(
-                colors,
-                weight = 1f,
-                description = stringResource(R.string.key_comma),
-                preview = comma,
-                onTap = { onKey(KeyAction.SmartPunctuation(PunctuationKey.Comma)) },
-                onLongPress = onOpenMenu,
-                longPressLabel = more,
-            ) {
-                KeyLabel(comma, colors)
-            }
-            Key(
-                colors,
-                weight = 1f,
-                description = stringResource(R.string.key_period),
-                preview = period,
-                onTap = { onKey(KeyAction.SmartPunctuation(PunctuationKey.Period)) },
-                onLongPress = onOpenMenu,
-                longPressLabel = more,
-            ) {
-                KeyLabel(period, colors)
-            }
+    }
+
+    @Composable
+    fun RowScope.atKey(weight: Float) {
+        Key(colors, weight = weight, description = "@", preview = "@", onTap = { onKey(KeyAction.Text("@")) }) {
+            KeyLabel("@", colors)
+        }
+    }
+
+    @Composable
+    fun RowScope.dotKey(weight: Float) {
+        Key(colors, weight = weight, description = ".", preview = ".", onTap = { onKey(KeyAction.Text(".")) }) {
+            KeyLabel(".", colors)
+        }
+    }
+
+    @Composable
+    fun RowScope.commaAndPeriodKeys(weight: Float) {
+        val comma = if (fullWidth) "，" else ","
+        val period = if (fullWidth) "。" else "."
+        val more = stringResource(R.string.key_more_punctuation)
+        Key(
+            colors,
+            weight = weight,
+            description = stringResource(R.string.key_comma),
+            preview = comma,
+            onTap = { onKey(KeyAction.SmartPunctuation(PunctuationKey.Comma)) },
+            onLongPress = onOpenMenu,
+            longPressLabel = more,
+        ) {
+            KeyLabel(comma, colors)
         }
         Key(
             colors,
-            weight = 1.5f,
+            weight = weight,
+            description = stringResource(R.string.key_period),
+            preview = period,
+            onTap = { onKey(KeyAction.SmartPunctuation(PunctuationKey.Period)) },
+            onLongPress = onOpenMenu,
+            longPressLabel = more,
+        ) {
+            KeyLabel(period, colors)
+        }
+    }
+
+    @Composable
+    fun RowScope.enterKey(weight: Float) {
+        Key(
+            colors,
+            weight = weight,
             description = stringResource(R.string.key_enter),
             style = KeyStyle.Function,
             sound = KeySound.Enter,
@@ -684,5 +840,47 @@ private fun BottomRow(
         ) {
             KeyIcon(R.drawable.ic_keyboard_return, colors.label)
         }
+    }
+
+    if (splitGap == null) {
+        KeyRow(bottom = true) {
+            pageSwitchKey(weight = 1.5f)
+            emojiKey()
+            // 電郵欄位：@ 在空白鍵左邊，只有「.」，.com 在打「.」之後的相關符號。網址欄位用一般的「，」「。」鍵（出半形）。
+            if (field == FieldKind.Email) {
+                atKey(weight = 1f)
+                SpaceKey(colors, weight = 4f, onKey = onKey, split = splitSpace)
+                dotKey(weight = 1f)
+            } else {
+                SpaceKey(colors, weight = 4f, onKey = onKey, split = splitSpace)
+                commaAndPeriodKeys(weight = 1f)
+            }
+            enterKey(weight = 1.5f)
+        }
+    } else {
+        SplitKeyRow(
+            gapPercent = splitGap,
+            bottom = true,
+            left = {
+                pageSwitchKey(weight = 1.35f)
+                emojiKey()
+                if (field == FieldKind.Email) {
+                    atKey(weight = 0.95f)
+                    SpaceKey(colors, weight = 2f, onKey = onKey, fixedChoice = splitSpace?.choiceAt(left = true))
+                } else {
+                    SpaceKey(colors, weight = 2.65f, onKey = onKey, fixedChoice = splitSpace?.choiceAt(left = true))
+                }
+            },
+            right = {
+                if (field == FieldKind.Email) {
+                    SpaceKey(colors, weight = 2.65f, onKey = onKey, fixedChoice = splitSpace?.choiceAt(left = false))
+                    dotKey(weight = 1f)
+                } else {
+                    SpaceKey(colors, weight = 2.2f, onKey = onKey, fixedChoice = splitSpace?.choiceAt(left = false))
+                    commaAndPeriodKeys(weight = 0.9f)
+                }
+                enterKey(weight = 1.35f)
+            },
+        )
     }
 }

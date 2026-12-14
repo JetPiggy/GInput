@@ -5,7 +5,7 @@ import java.io.File
 
 /**
  * 剪貼簿歷史的檔案，放在 noBackupFilesDir，不會隨 Android 備份離開手機（ADR 0001）。
- * 內容是 ClipboardHistory.toJson()。讀寫都會碰檔案，不要在主執行緒呼叫。
+ * 內容是 ClipboardHistory.toJson()；圖片在 ImageSource.Clipboard 的資料夾。讀寫都會碰檔案，不要在主執行緒呼叫。
  */
 object ClipboardHistoryFile {
 
@@ -32,7 +32,9 @@ object ClipboardHistoryFile {
         check(partial.renameTo(file)) { "無法儲存剪貼簿歷史" }
     }
 
+    /** 刪除剪貼簿歷史，連圖片。 */
     fun delete(context: Context) {
         file(context).delete()
+        ImageSource.Clipboard.dir(context).deleteRecursively()
     }
 }

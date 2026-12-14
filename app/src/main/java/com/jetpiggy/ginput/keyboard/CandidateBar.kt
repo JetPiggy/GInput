@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jetpiggy.ginput.R
+import com.jetpiggy.ginput.clipboard.ClipContent
+import com.jetpiggy.ginput.clipboard.ClipImage
 import com.jetpiggy.ginput.cloudtext.CloudTool
 import com.jetpiggy.ginput.engine.SentencePart
 import com.jetpiggy.ginput.typing.KeyboardState
@@ -71,7 +73,10 @@ private val HideSwipeDistance = 40.dp
 /** 暫時取代候選列的選單：長按「，」「。」的標點選單，或長按 Emoji 的膚色選單。 */
 internal data class BarMenu(val items: List<String>, val action: (String) -> KeyAction)
 
-/** 暫時取代候選列的確認：長按記憶字、剪貼簿歷史或常用短語之後，或按了語音輸入但手機未啟用語音輸入法時出現。 */
+/**
+ * 暫時取代候選列的確認：長按記憶字、剪貼簿歷史、常用短語或常用圖片之後，按了文字框不接受的圖片，
+ * 或按了語音輸入但手機未啟用語音輸入法時出現。
+ */
 internal sealed interface BarPrompt {
     /** 忘記記憶字。 */
     data class Forget(val text: String) : BarPrompt
@@ -81,6 +86,15 @@ internal sealed interface BarPrompt {
 
     /** 刪除常用短語。 */
     data class Phrase(val text: String) : BarPrompt
+
+    /** 剪貼簿歷史的一張圖片：存成常用圖片或刪除。 */
+    data class ClipboardImage(val name: String) : BarPrompt
+
+    /** 刪除常用圖片。 */
+    data class SavedImage(val name: String) : BarPrompt
+
+    /** 按了文字框不接受的圖片：只提示，留在剪貼簿面板。 */
+    data object ImageNotAccepted : BarPrompt
 
     /** 手機未啟用語音輸入法：提示到系統設定啟用。 */
     data object NoVoiceInput : BarPrompt
@@ -100,8 +114,12 @@ internal fun CandidateBar(
     gridOpen: Boolean,
     /** 手機橫向版面按了工具鍵：暫時顯示工具列，組字不變。 */
     toolsOpen: Boolean,
-    /** 手機橫向版面：空閒時顯示數字，取代工具列；語音輸入在側欄。 */
+    /** 手機橫向版面開着數字行時：空閒時顯示數字，取代工具列。 */
     digits: Boolean,
+    /** 分體鍵盤的中縫闊度百分比；null 表示整排顯示。 */
+    splitGapPercent: Int? = null,
+    /** 工具列最右邊顯示語音輸入；手機橫向版面的語音輸入在右側欄，不在這裏重複顯示。 */
+    voiceInBar: Boolean = !digits,
     voiceInput: VoiceInputKey,
     /** 工具列的「設定」加一個小點：有未看過的新版本或公告。 */
     settingsBadge: Boolean,
@@ -163,6 +181,10 @@ internal fun CandidateBar(
                             // 只顯示一行，讓使用者認得是哪一項。
                             is BarPrompt.ClipboardItem -> prompt.text.replace(Whitespace, " ").trim()
                             is BarPrompt.Phrase -> stringResource(R.string.phrase_delete_prompt)
+                            is BarPrompt.ClipboardImage ->
+                                stringResource(if (ClipImage.isGif(prompt.name)) R.string.clipboard_gif else R.string.clipboard_image)
+                            is BarPrompt.SavedImage -> stringResource(R.string.saved_image_delete_prompt)
+                            BarPrompt.ImageNotAccepted -> stringResource(R.string.clipboard_image_not_accepted)
                             BarPrompt.NoVoiceInput -> stringResource(R.string.voice_input_not_enabled)
                         },
                         color = colors.label,
@@ -183,13 +205,26 @@ internal fun CandidateBar(
                                 onKey(KeyAction.SavePhrase(prompt.text))
                             }
                             BarItem(stringResource(R.string.clipboard_delete), colors, english = true) {
-                                onKey(KeyAction.DeleteClipboardItem(prompt.text))
+                                onKey(KeyAction.DeleteClipboardItem(ClipContent.Text(prompt.text)))
                             }
                         }
                         is BarPrompt.Phrase ->
                             BarItem(stringResource(R.string.clipboard_delete), colors, marked = true, english = true) {
                                 onKey(KeyAction.DeletePhrase(prompt.text))
                             }
+                        is BarPrompt.ClipboardImage -> {
+                            BarItem(stringResource(R.string.clipboard_save_image), colors, marked = true, english = true) {
+                                onKey(KeyAction.SaveImage(prompt.name))
+                            }
+                            BarItem(stringResource(R.string.clipboard_delete), colors, english = true) {
+                                onKey(KeyAction.DeleteClipboardItem(ClipContent.Image(prompt.name)))
+                            }
+                        }
+                        is BarPrompt.SavedImage ->
+                            BarItem(stringResource(R.string.clipboard_delete), colors, marked = true, english = true) {
+                                onKey(KeyAction.DeleteSavedImage(prompt.name))
+                            }
+                        BarPrompt.ImageNotAccepted -> Unit
                         BarPrompt.NoVoiceInput ->
                             BarItem(stringResource(R.string.voice_input_settings), colors, marked = true, english = true) {
                                 onKey(KeyAction.VoiceInputSettings)
@@ -330,11 +365,11 @@ internal fun CandidateBar(
                     }
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
                 }
-                digits -> BarDigits(colors, onKey)
+                digits -> BarDigits(colors, splitGapPercent, onKey)
                 else -> {
                     Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
-                    // 語音輸入在最右邊，和 ✕ ▼ 一樣只有圖示，不擠走其他按鈕的文字。
-                    if (voiceInput != VoiceInputKey.Hidden) {
+                    // 語音輸入在最右邊，和 ✕ ▼ 一樣只有圖示，不擠走其他按鈕的文字；手機橫向版面在右側欄。
+                    if (voiceInBar && voiceInput != VoiceInputKey.Hidden) {
                         BarButton(R.drawable.ic_mic, stringResource(R.string.toolbar_voice_input), colors, iconSize = 22.dp) {
                             if (voiceInput == VoiceInputKey.Available) onKey(KeyAction.VoiceInput) else onPrompt(BarPrompt.NoVoiceInput)
                         }
@@ -586,18 +621,29 @@ private fun RowScope.Toolbar(
     }
 }
 
-/** 手機橫向版面候選列空閒時的數字 1–0，取代工具列；樣子和字母鍵一樣。 */
+/** 手機橫向版面候選列空閒時的數字 1–0，取代工具列；樣子和字母鍵一樣，分體時跟着拆成左 1–5、右 6–0。 */
 @Composable
-private fun RowScope.BarDigits(colors: KeyboardColors, onKey: (KeyAction) -> Unit) {
+private fun RowScope.BarDigits(colors: KeyboardColors, splitGapPercent: Int?, onKey: (KeyAction) -> Unit) {
     val dimensions = LocalKeyboardDimensions.current
-    Box(Modifier.weight(1f)) {
-        KeyRow(height = dimensions.barHeight) {
-            for (digit in "1234567890") {
-                val text = digit.toString()
-                Key(colors, weight = 1f, description = text, preview = text, onTap = { onKey(KeyAction.Text(text)) }) {
-                    KeyLabel(text, colors, fontSize = dimensions.letterSize)
-                }
+    @Composable
+    fun RowScope.digitKeys(digits: String) {
+        for (digit in digits) {
+            val text = digit.toString()
+            Key(colors, weight = 1f, description = text, preview = text, onTap = { onKey(KeyAction.Text(text)) }) {
+                KeyLabel(text, colors, fontSize = dimensions.letterSize)
             }
+        }
+    }
+    Box(Modifier.weight(1f)) {
+        if (splitGapPercent == null) {
+            KeyRow(height = dimensions.barHeight) { digitKeys("1234567890") }
+        } else {
+            SplitKeyRow(
+                gapPercent = splitGapPercent,
+                height = dimensions.barHeight,
+                left = { digitKeys("12345") },
+                right = { digitKeys("67890") },
+            )
         }
     }
 }

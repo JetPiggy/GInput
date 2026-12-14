@@ -2,6 +2,9 @@ package com.jetpiggy.ginput.ime
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.inputmethod.EditorInfoCompat
+import com.jetpiggy.ginput.typing.AutoCapMode
+import com.jetpiggy.ginput.typing.CursorContext
 import com.jetpiggy.ginput.typing.FieldKind
 
 internal fun EditorInfo.fieldKind(): FieldKind = fieldKind(inputType)
@@ -51,3 +54,29 @@ internal fun disallowsMicrophone(privateImeOptions: String?): Boolean =
 
 /** 欄位沒有要求不學習（例如無痕模式）：可以記錄記憶字、最近使用的 Emoji 和剪貼簿歷史。 */
 internal fun EditorInfo.allowsLearning(): Boolean = (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+
+/**
+ * 欄位要求的自動大寫方式（文字欄位且設有大寫旗標）。
+ * 數字欄位的 SIGNED 和 DECIMAL 旗標數值和大寫旗標相同，所以要連類別一起看；沒有要求就不必向文字框查詢。
+ */
+internal fun EditorInfo.autoCapMode(): AutoCapMode = autoCapMode(inputType)
+
+internal fun autoCapMode(inputType: Int): AutoCapMode {
+    if ((inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return AutoCapMode.None
+    return when {
+        (inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0 -> AutoCapMode.Characters
+        (inputType and InputType.TYPE_TEXT_FLAG_CAP_WORDS) != 0 -> AutoCapMode.Words
+        (inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 -> AutoCapMode.Sentences
+        else -> AutoCapMode.None
+    }
+}
+
+internal fun EditorInfo.requestsAutoCapitalize(): Boolean = autoCapMode() != AutoCapMode.None
+
+internal fun requestsAutoCapitalize(inputType: Int): Boolean = autoCapMode(inputType) != AutoCapMode.None
+
+/** 打開鍵盤時 EditorInfo 已帶有的初始大寫狀態和游標前文字，不用跨行程查詢即可在第一幀套用。 */
+internal fun EditorInfo.initialCursorContext(maxLength: Int): CursorContext = CursorContext(
+    capsMode = if (requestsAutoCapitalize()) initialCapsMode != 0 else false,
+    textBefore = EditorInfoCompat.getInitialTextBeforeCursor(this, maxLength, 0)?.toString(),
+)

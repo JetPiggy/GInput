@@ -354,17 +354,21 @@ private suspend fun AwaitPointerEventScope.awaitPressEnd(
     down: PointerInputChange,
     cancelOnLeave: Boolean,
     slideStart: Float?,
+    slide: CursorSlide?,
 ): PressEnd {
     while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return PressEnd.Cancel
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return PressEnd.Cancel
         if (change.isConsumed) return PressEnd.Cancel
         if (!change.pressed) {
             change.consume()
             return PressEnd.Tap
         }
         if (cancelOnLeave && change.isOutOfBounds(size, extendedTouchPadding)) return PressEnd.Cancel
+        // 兩隻手指同時按住（而又不是按住 Shift 選取文字）時，不啟動單指游標滑動，留給雙指手勢或雙手打字。
+        val singleOrShift = slide?.shiftHeld == true || event.changes.count { it.pressed } <= 1
         val moved = change.position.x - down.position.x
-        if (slideStart != null && abs(moved) > slideStart) {
+        if (slideStart != null && singleOrShift && abs(moved) > slideStart) {
             change.consume()
             return PressEnd.Slide(if (moved < 0) -1 else 1)
         }
@@ -451,10 +455,10 @@ internal fun PressableBox(
                         val slideStart = if (key != null) SlideStart.toPx() else null
                         val end = if (hasLongPress) {
                             withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                awaitPressEnd(down, cancelOnLeave = key == null, slideStart)
+                                awaitPressEnd(down, cancelOnLeave = key == null, slideStart, key?.slide)
                             }
                         } else {
-                            awaitPressEnd(down, cancelOnLeave = key == null, slideStart)
+                            awaitPressEnd(down, cancelOnLeave = key == null, slideStart, key?.slide)
                         }
                         when (end) {
                             null -> {

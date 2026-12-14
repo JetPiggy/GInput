@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0016
 ---
 
 # 工具列預設有「手寫」，第一次按時才說明和同意；同意之前不初始化 ML Kit

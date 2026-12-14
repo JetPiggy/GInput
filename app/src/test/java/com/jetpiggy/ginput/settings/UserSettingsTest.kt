@@ -32,7 +32,7 @@ class UserSettingsTest {
         assertTrue(settings.clipboardHistory)
         assertEquals(ClipboardRetention.Hour, settings.clipboardRetention)
         assertTrue(settings.crashReports)
-        assertFalse(settings.usageStats)
+        assertTrue(settings.usageStats)
         assertFalse(settings.cloudNoticeAccepted)
         assertEquals(KeyboardTheme.Default, settings.keyboard.theme)
         assertEquals(ThemeMode.System, settings.keyboard.themeMode)
@@ -41,6 +41,8 @@ class UserSettingsTest {
         assertEquals(KeyVibration.System, settings.keyboard.vibration)
         assertFalse(settings.keyboard.keySound)
         assertEquals(KeyboardHeight(portrait = 100, landscape = 100), settings.keyboard.height)
+        assertFalse(settings.keyboard.splitKeyboard)
+        assertEquals(20, settings.keyboard.splitGapPercent)
         assertFalse(settings.setupDone)
         assertEquals(0, settings.whatsNewSeen)
     }
@@ -76,6 +78,8 @@ class UserSettingsTest {
                 keyPreview = false,
                 vibration = KeyVibration.Strong,
                 keySound = true,
+                splitKeyboard = true,
+                splitGapPercent = 30,
             ),
             crashReports = false,
             usageStats = true,
@@ -116,6 +120,8 @@ class UserSettingsTest {
             "theme_mode" to "dim",
             "key_vibration" to "buzz",
             "clipboard_retention" to "forever",
+            "split_keyboard" to "maybe",
+            "split_gap_percent" to "wide",
         )
         assertEquals(UserSettings(), SettingsPreferences.read(stored))
     }
@@ -194,6 +200,22 @@ class UserSettingsTest {
         val height = KeyboardHeight().withPercent(landscape = true, percent = 85)
         assertEquals(100, height.percent(landscape = false))
         assertEquals(85, height.percent(landscape = true))
+    }
+
+    @Test
+    fun splitGapIsSnappedToAStepWithinRangeAndExcludedFromUsageStats() {
+        assertEquals(10, SplitGap.nearest(3f))
+        assertEquals(20, SplitGap.nearest(22f))
+        assertEquals(25, SplitGap.nearest(23f))
+        assertEquals(40, SplitGap.nearest(90f))
+        assertEquals(10, SettingsPreferences.read(mapOf("split_gap_percent" to 5)).keyboard.splitGapPercent)
+        assertEquals(25, SettingsPreferences.read(mapOf("split_gap_percent" to 27)).keyboard.splitGapPercent)
+        assertEquals(40, SettingsPreferences.read(mapOf("split_gap_percent" to 55)).keyboard.splitGapPercent)
+        val stats = SettingsPreferences.forUsageStats(
+            UserSettings(keyboard = KeyboardSettings(splitKeyboard = true, splitGapPercent = 30)),
+        )
+        assertFalse("split_keyboard" in stats)
+        assertFalse("split_gap_percent" in stats)
     }
 
     @Test

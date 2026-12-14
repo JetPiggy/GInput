@@ -19,7 +19,7 @@ data class DailyAllowance(val day: LocalDate? = null, val used: Int = 0) {
     fun format(): String = if (day == null) "" else "$day\t$used"
 
     companion object {
-        const val LIMIT = 50
+        const val LIMIT = 200
 
         /** 讀不懂就當作未用過。 */
         fun parse(text: String): DailyAllowance {

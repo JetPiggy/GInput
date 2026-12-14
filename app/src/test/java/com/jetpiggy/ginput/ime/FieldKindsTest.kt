@@ -52,4 +52,33 @@ class FieldKindsTest {
         // 只認完整的選項，不認包含 nm 的其他字。
         assertFalse(disallowsMicrophone("com.example.nmode"))
     }
+
+    @Test
+    fun onlyTextFieldsWithCapFlagsRequestAutoCapitalize() {
+        assertEquals(
+            com.jetpiggy.ginput.typing.AutoCapMode.Characters,
+            autoCapMode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS),
+        )
+        assertEquals(
+            com.jetpiggy.ginput.typing.AutoCapMode.Words,
+            autoCapMode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS),
+        )
+        assertEquals(
+            com.jetpiggy.ginput.typing.AutoCapMode.Sentences,
+            autoCapMode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES),
+        )
+        for (flag in listOf(
+            InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS,
+            InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+        )) {
+            assertTrue(requestsAutoCapitalize(InputType.TYPE_CLASS_TEXT or flag))
+        }
+        assertFalse(requestsAutoCapitalize(InputType.TYPE_CLASS_TEXT))
+        assertFalse(requestsAutoCapitalize(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI))
+        assertFalse(requestsAutoCapitalize(InputType.TYPE_NULL))
+        // 數字欄位的 SIGNED 和 DECIMAL 旗標數值和大寫旗標相同，不算要求自動大寫。
+        assertFalse(requestsAutoCapitalize(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED))
+        assertFalse(requestsAutoCapitalize(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL))
+    }
 }

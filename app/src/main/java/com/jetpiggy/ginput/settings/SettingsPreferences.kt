@@ -39,6 +39,8 @@ internal object SettingsPreferences {
     private const val KEYBOARD_HEIGHT_LANDSCAPE = "keyboard_height_landscape"
     private const val KEY_LABELS = "key_labels"
     private const val NUMBER_ROW = "number_row"
+    private const val SPLIT_KEYBOARD = "split_keyboard"
+    private const val SPLIT_GAP_PERCENT = "split_gap_percent"
     private const val KEY_PREVIEW = "key_preview"
     private const val KEY_VIBRATION = "key_vibration"
     private const val KEY_SOUND = "key_sound"
@@ -135,6 +137,8 @@ internal object SettingsPreferences {
         fun height(key: String) =
             (values[key] as? String)?.toIntOrNull()?.let { KeyboardHeight.nearest(it.toFloat()) } ?: legacyHeight
 
+        val splitGap = (values[SPLIT_GAP_PERCENT] as? Int)?.let { SplitGap.nearest(it.toFloat()) } ?: SplitGap.DEFAULT
+
         val order = schemes(SCHEME_ORDER).let { stored -> stored + defaults.schemeOrder.filter { it !in stored } }
         return UserSettings(
             schemeOrder = order,
@@ -162,6 +166,8 @@ internal object SettingsPreferences {
                 height = KeyboardHeight(portrait = height(KEYBOARD_HEIGHT_PORTRAIT), landscape = height(KEYBOARD_HEIGHT_LANDSCAPE)),
                 labels = choice(KEY_LABELS, LabelCodes, keyboard.labels),
                 numberRow = flag(NUMBER_ROW, keyboard.numberRow),
+                splitKeyboard = flag(SPLIT_KEYBOARD, keyboard.splitKeyboard),
+                splitGapPercent = splitGap,
                 keyPreview = flag(KEY_PREVIEW, keyboard.keyPreview),
                 vibration = choice(KEY_VIBRATION, VibrationCodes, keyboard.vibration),
                 keySound = flag(KEY_SOUND, keyboard.keySound),
@@ -233,6 +239,8 @@ internal object SettingsPreferences {
         KEYBOARD_HEIGHT_LANDSCAPE to settings.keyboard.height.landscape.toString(),
         KEY_LABELS to LabelCodes.getValue(settings.keyboard.labels),
         NUMBER_ROW to settings.keyboard.numberRow,
+        SPLIT_KEYBOARD to settings.keyboard.splitKeyboard,
+        SPLIT_GAP_PERCENT to settings.keyboard.splitGapPercent,
         KEY_PREVIEW to settings.keyboard.keyPreview,
         KEY_VIBRATION to VibrationCodes.getValue(settings.keyboard.vibration),
         KEY_SOUND to settings.keyboard.keySound,

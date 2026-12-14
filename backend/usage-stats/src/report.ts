@@ -73,6 +73,8 @@ export const COUNTS: readonly string[] = [
   "clipboardItem",
   "phrase",
   "savePhrase",
+  "image",
+  "saveImage",
   "openSettings",
   "translate",
   "rewrite",

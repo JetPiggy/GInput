@@ -21,8 +21,9 @@ class InputConnectionEditor(private val service: InputMethodService) : Editor, S
         connection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
     override fun capsModeAtCursor(): Boolean {
-        val inputType = service.currentInputEditorInfo?.inputType ?: return false
-        return (connection?.getCursorCapsMode(inputType) ?: 0) != 0
+        val info = service.currentInputEditorInfo ?: return false
+        if (!info.requestsAutoCapitalize()) return false
+        return (connection?.getCursorCapsMode(info.inputType) ?: 0) != 0
     }
 
     override fun setComposingText(text: String) {

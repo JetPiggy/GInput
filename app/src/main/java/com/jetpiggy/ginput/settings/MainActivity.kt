@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jetpiggy.ginput.clipboard.PhraseStore
+import com.jetpiggy.ginput.clipboard.SavedImageStore
 import com.jetpiggy.ginput.ui.theme.GInputTheme
 
 /** 設定 App：未完成首次設定精靈就先顯示精靈，之後是設定主頁和各分類的子頁。 */
@@ -25,33 +26,45 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store = SettingsStore.get(this)
         val phrases = PhraseStore.get(this)
-        val start = if (intent.getBooleanExtra(EXTRA_PHRASES, false)) Screen.Phrases else Screen.Settings
+        val images = SavedImageStore.get(this)
+        val start = when {
+            intent.getBooleanExtra(EXTRA_PHRASES, false) -> Screen.Phrases
+            intent.getBooleanExtra(EXTRA_IMAGES, false) -> Screen.Images
+            else -> Screen.Settings
+        }
         setContent {
             GInputTheme {
-                SettingsApp(store, phrases, start)
+                SettingsApp(store, phrases, images, start)
             }
         }
     }
 
     companion object {
         private const val EXTRA_PHRASES = "com.jetpiggy.ginput.PHRASES"
+        private const val EXTRA_IMAGES = "com.jetpiggy.ginput.IMAGES"
 
         /** 鍵盤剪貼簿面板的「管理」：直接打開常用短語頁。 */
         fun phrasesIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_PHRASES, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
+        /** 鍵盤剪貼簿面板常用圖片分頁的「管理」：直接打開常用圖片頁。 */
+        fun imagesIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_IMAGES, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     }
 }
 
 private enum class Screen {
-    Settings, Schemes, Typing, Appearance, Themes, Clipboard, Phrases, Privacy, About, Licenses, Notice;
+    Settings, Schemes, Typing, Appearance, Themes, Clipboard, Phrases, Images, Privacy, About, Licenses, Notice;
 
     /** 按返回回到的一頁。 */
     val parent: Screen
         get() = when (this) {
             Themes -> Appearance
-            Phrases -> Clipboard
+            Phrases, Images -> Clipboard
             Licenses -> About
             Notice -> Licenses
             else -> Settings
@@ -68,7 +81,7 @@ private fun SettingsCategory.screen(): Screen = when (this) {
 }
 
 @Composable
-private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, start: Screen) {
+private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, images: SavedImageStore, start: Screen) {
     val settings by store.settings.collectAsStateWithLifecycle()
     val savedPhrases by phrases.phrases.collectAsStateWithLifecycle()
     if (!settings.setupDone) {
@@ -102,8 +115,15 @@ private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, start: Scree
                 onModeChange = { mode -> store.update { it.copy(keyboard = it.keyboard.copy(themeMode = mode)) } },
                 onBack = back,
             )
-            Screen.Clipboard -> ClipboardPage(settings, store::update, onOpenPhrases = { screen = Screen.Phrases }, onBack = back)
+            Screen.Clipboard -> ClipboardPage(
+                settings,
+                store::update,
+                onOpenPhrases = { screen = Screen.Phrases },
+                onOpenImages = { screen = Screen.Images },
+                onBack = back,
+            )
             Screen.Phrases -> PhrasesScreen(phrases, onBack = back)
+            Screen.Images -> SavedImagesScreen(images, onBack = back)
             Screen.Privacy -> PrivacyPage(settings, store::update, back)
             Screen.About -> AboutPage(onOpenLicenses = { screen = Screen.Licenses }, onBack = back)
             Screen.Licenses -> LicensesScreen(

@@ -31,6 +31,12 @@ data class SourceText(val text: String, val selection: Boolean, val before: Int 
     fun withResult(result: String): String =
         text.takeWhile(Char::isWhitespace) + result + text.takeLastWhile(Char::isWhitespace)
 
+    /** 取代前重新讀到的 current 若與送出時的原文一致，傳回最新的位置資料；改動過就傳回 null。 */
+    fun matchingCurrent(current: SourceRead): SourceText? {
+        val found = (current as? SourceRead.Found)?.source ?: return null
+        return found.takeIf { it.text == text && it.selection == selection }
+    }
+
     companion object {
         /** 原文最多幾個 UTF-16 字元，和 backend/ai 的 MAX_TEXT_LENGTH 一樣。 */
         const val MAX_LENGTH = 1000
@@ -60,8 +66,7 @@ data class SourceText(val text: String, val selection: Boolean, val before: Int 
          * 按現在游標前後的長度刪除。
          */
         fun replace(field: SourceField, source: SourceText, result: String, hasSelection: Boolean): Boolean {
-            val current = (read(field, hasSelection) as? SourceRead.Found)?.source ?: return false
-            if (current.text != source.text || current.selection != source.selection) return false
+            val current = source.matchingCurrent(read(field, hasSelection)) ?: return false
             val text = source.withResult(result)
             if (current.selection) {
                 field.replaceSelection(text)

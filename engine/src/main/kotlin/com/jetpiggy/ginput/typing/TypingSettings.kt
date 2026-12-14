@@ -82,6 +82,41 @@ enum class ShiftState {
         get() = this != Off
 }
 
+/**
+ * 欄位要求的自動大寫方式，對應 Android InputType 的 CAP_CHARACTERS、CAP_WORDS 和 CAP_SENTENCES。
+ * 背景向文字框查詢尚未回覆時，先按游標前文字即時推算 Shift 狀態，免得快打時漏了大寫。
+ */
+enum class AutoCapMode {
+    None,
+    Characters,
+    Words,
+    Sentences;
+
+    fun shouldCapitalize(textBefore: String): Boolean {
+        if (this == None) return false
+        if (this == Characters) return true
+        var i = textBefore.length
+        while (i > 0 && textBefore[i - 1] in CLOSING_QUOTES_AND_BRACKETS) i--
+        var j = i
+        while (j > 0 && (textBefore[j - 1] == ' ' || textBefore[j - 1] == '\t')) j--
+        if (j == 0 || textBefore[j - 1] == '\n') return true
+        if (this == Words) return j < i
+        if (j == i) return false
+        var k = j
+        while (k > 0 && textBefore[k - 1] in CLOSING_QUOTES_AND_BRACKETS) k--
+        if (k == 0) return false
+        return when (textBefore[k - 1]) {
+            '?', '!' -> true
+            '.' -> (k < 2 || textBefore[k - 2] != '.') && k >= 2 && !textBefore[k - 2].isWhitespace()
+            else -> false
+        }
+    }
+
+    private companion object {
+        const val CLOSING_QUOTES_AND_BRACKETS = "'\"”’)]}"
+    }
+}
+
 /** 按智能全形標點出全形或半形的鍵：字母頁的「，」「。」和 123 頁的 ! ? : ; ( ) ~。 */
 enum class PunctuationKey(val fullWidth: String, val halfWidth: String) {
     Comma("，", ","),

@@ -30,7 +30,7 @@
     <string name="setup_scheme_body">You can turn on the others later in Settings and use them together.</string>
 
     <string name="setup_stats_title">Usage statistics</string>
-    <string name="setup_stats_body">You can let GInput send anonymous counts of which features are used, to help us improve it. They never include anything you type. You can change this later in Settings.</string>
+    <string name="setup_stats_body">GInput sends anonymous counts of which features are used, to help us improve it. They never include anything you type and contain no identifiers. If you’d rather not share them, turn this off here, or later in Settings.</string>
     <string name="setup_stats_switch">Share usage statistics</string>
 
     <string name="setup_try_title">Try typing</string>
@@ -127,7 +127,7 @@
 
     <string name="section_clipboard">Clipboard and phrases</string>
     <string name="clipboard_history">Clipboard history</string>
-    <string name="clipboard_history_summary">Keeps text you copy so you can use it again from the keyboard’s clipboard. It stays on your phone, and turning this off deletes it.</string>
+    <string name="clipboard_history_summary">Keeps text and images you copy so you can use them again from the keyboard’s clipboard. They stay on your phone, and turning this off deletes them.</string>
     <string name="clipboard_retention">Keep items for</string>
     <string name="clipboard_keep_hour">1 hour</string>
     <string name="clipboard_keep_day">1 day</string>
@@ -148,6 +148,18 @@
     <string name="phrase_edit">Edit “%1$s”</string>
     <string name="phrase_move_up">Move “%1$s” up</string>
     <string name="phrase_move_down">Move “%1$s” down</string>
+    <string name="saved_images">Saved images</string>
+    <string name="saved_images_summary">Stickers and pictures you can insert from the keyboard’s clipboard. Kept on this phone only.</string>
+    <string name="saved_images_hint">Up to %1$d. On the keyboard, tap Clipboard in the toolbar, then the Images tab. Images only go into apps that accept them, such as messaging apps.</string>
+    <string name="saved_images_empty">No saved images yet. Tap Add to pick from your photos, or long-press an image in the keyboard’s clipboard to save it.</string>
+    <string name="saved_images_full">Image limit reached (%1$d). Delete some to add more.</string>
+    <string name="saved_images_no_backup">Images are kept on this phone only and aren’t backed up, so they won’t move to a new phone.</string>
+    <plurals name="saved_images_rejected">
+        <item quantity="one">%1$d image wasn’t added. Only PNG, JPEG, WebP and GIF up to 5 MB are supported.</item>
+        <item quantity="other">%1$d images weren’t added. Only PNG, JPEG, WebP and GIF up to 5 MB each are supported.</item>
+    </plurals>
+    <string name="saved_image_name">Image %1$d</string>
+    <string name="saved_image_gif_name">GIF image %1$d</string>
 
     <string name="section_appearance">Keyboard appearance</string>
     <string name="section_layout">Layout</string>
@@ -203,6 +215,8 @@
     <string name="labels_letters_only">Letters only</string>
     <string name="number_row">Number row</string>
     <string name="number_row_summary">Always show a row of numbers above the letters</string>
+    <string name="split_keyboard">Split keyboard in landscape</string>
+    <string name="split_keyboard_summary">Splits the keys into left and right halves in landscape; you can also spread or pinch with two fingers on the keyboard</string>
     <string name="section_feel">Key feedback</string>
     <string name="key_preview">Key preview</string>
     <string name="key_preview_summary">Shows a larger copy of the key while you press it</string>
@@ -285,6 +299,10 @@
     <string name="adjust_height_reset">Reset</string>
     <string name="adjust_height_done">Done</string>
     <string name="adjust_height_hint">Drag up or down to resize</string>
+    <string name="adjust_landscape_hint">Drag up/down for height, left/right for gap</string>
+    <string name="adjust_split_button">Split</string>
+    <string name="adjust_merge_button">Merge</string>
+    <string name="adjust_split_percent">Gap %1$d%%</string>
 
     <!-- 手機橫向版面的側欄 -->
     <string name="side_tools">Tools</string>
@@ -313,8 +331,8 @@
     <string name="clipboard_tab_history">Clipboard</string>
     <string name="clipboard_tab_phrases">Phrases</string>
     <string name="clipboard_manage">Manage</string>
-    <string name="clipboard_history_empty">Text you copy stays here for %1$s</string>
-    <string name="clipboard_history_empty_unlimited">Text you copy stays here, up to 20 items</string>
+    <string name="clipboard_history_empty">Text and images you copy stay here for %1$s</string>
+    <string name="clipboard_history_empty_unlimited">Text and images you copy stay here, up to 20 items</string>
     <string name="clipboard_history_off">Clipboard history is off. You can turn it on in GInput settings.</string>
     <string name="clipboard_phrases_empty">Long-press a clipboard item to save it as a phrase, or tap Manage to add one</string>
     <string name="clipboard_save_phrase">Save as phrase</string>
@@ -322,6 +340,17 @@
     <string name="clipboard_item_actions">Save as phrase or delete</string>
     <string name="phrase_delete_prompt">Delete this phrase?</string>
     <string name="phrase_saved">Saved as a phrase</string>
+    <string name="clipboard_tab_images">Images</string>
+    <string name="clipboard_images_empty">Long-press an image in the clipboard to save it, or tap Manage to add one</string>
+    <string name="clipboard_image">Image</string>
+    <string name="clipboard_gif">GIF image</string>
+    <string name="clipboard_image_not_here">Can’t paste here</string>
+    <string name="clipboard_image_not_accepted">Can’t paste this kind of image here</string>
+    <string name="clipboard_save_image">Save image</string>
+    <string name="clipboard_image_actions">Save image or delete</string>
+    <string name="saved_image_delete_prompt">Delete this image?</string>
+    <string name="image_saved">Saved to images</string>
+    <string name="image_not_saved">Couldn’t save this image</string>
 
     <!-- 翻譯面板和改寫面板 -->
     <string name="translate_english">English</string>
@@ -350,8 +379,9 @@
     <!-- 新版簡介：更新後第一次打開鍵盤時顯示一次。改了內容要一併更新 WhatsNew.VERSION；只寫簡單的改動。 -->
     <string name="whats_new_title">GInput updated to %1$s</string>
     <string-array name="whats_new_items">
-        <item>New: English-style Jyutping. Spellings based on English sounds work too, such as arm (啱), jor (咗) and lay (你). You can turn it off in Settings › Chinese input.</item>
-        <item>Better order for loose spellings: characters matching standard Jyutping now rank higher than those from Hong Kong or English-style spellings.</item>
+        <item>New: split keyboard in landscape. On a phone, tablet or foldable in landscape, spread two fingers on the keys to split the keyboard and pinch to merge it; long-press Settings on the toolbar and drag sideways to adjust the gap.</item>
+        <item>Fixed: turning off Number row now hides the top digits on phones in landscape too.</item>
+        <item>Fixed: GInput could freeze when typing or deleting in slow text boxes.</item>
     </string-array>
     <string name="whats_new_ok">Got it</string>
 

@@ -21,10 +21,10 @@ GInput 是為香港人而設的 Android 輸入法：同一個鍵盤打中文和�
 - 英漢詞典：打完整個英文字，候選列也列出中文（duck →「鴨」）；預設開啟
 - 手寫：在工具列按「手寫」，用手指寫字，停一停就出字；由 Google ML Kit 在手機上辨識
 - 分邊空白鍵：空白鍵分成兩半，一半選中文、一半寫英文
-- Emoji 面板、剪貼簿和常用短語、語音輸入
+- Emoji 面板、剪貼簿（文字、圖片和 GIF）、常用短語和常用圖片、語音輸入
 - 翻譯和改寫：譯成英文、書面語或粵語口語，或者改寫語氣、改錯字
 - 26 套主題，分經典、漸變、香港、甜品、自然、風格六個系列，每套有淺色和深色，可以跟隨系統或固定一種
-- 鍵盤高度：長按工具列的「設定」，在鍵盤上拖動調整（80% 至 125%），調整時可以照常打字
+- 鍵盤高度與橫向分體鍵盤：長按工具列的「設定」在鍵盤上拖動調整高度（80% 至 125%），手機和平板打橫時可用雙指拉開或捏合開關分體鍵盤並調校中縫闊度
 
 ## 下載
 
@@ -57,7 +57,7 @@ Android 只容許同一把金鑰簽署的版本蓋過舊版；指紋不同的 AP
 
 ## 私隱
 
-你打的內容只留在手機上。唯一的例外是你按「翻譯」或「改寫」的選項時：那段文字會經 GInput 的伺服器（`backend/ai`）交 Cloudflare 的 AI 處理，伺服器不會記錄。手寫的字也只在手機上辨識，但手寫用的 Google ML Kit 會把不含你寫的字的診斷資料送往 Google；第一次用手寫時會先說明，你同意後才開始。當機回報不包括輸入內容，可以關閉；使用統計預設關閉。詳情見[私隱政策](https://ginput.jetpiggy.com/privacy.html)。
+你打的內容只留在手機上。唯一的例外是你按「翻譯」或「改寫」的選項時：那段文字會經 GInput 的伺服器（`backend/ai`）交 Cloudflare 的 AI 處理，伺服器不會記錄。手寫的字也只在手機上辨識，但手寫用的 Google ML Kit 會把不含你寫的字的診斷資料送往 Google；第一次用手寫時會先說明，你同意後才開始。當機回報不包括輸入內容，可以關閉；使用統計只有匿名的功能使用次數，預設開啟，可以關閉。詳情見[私隱政策](https://ginput.jetpiggy.com/privacy.html)。
 
 ## 建置
 
@@ -123,10 +123,10 @@ GInput is an Android keyboard made for Hong Kong. Type English as usual, or type
 - English-Chinese dictionary: after a whole English word, the candidate bar also lists the Chinese (duck → 鴨). On by default
 - Handwriting: tap Handwriting on the toolbar and write with your finger; each character goes in when you pause. Google ML Kit recognises it on your phone
 - Split space bar: one half picks Chinese, the other writes English
-- Emoji panel, clipboard and saved phrases, voice input
+- Emoji panel, clipboard (text, images and GIFs), saved phrases and saved images, voice input
 - Translate and Rewrite: translate into English, written Chinese or colloquial Cantonese, change the tone, or fix typos
 - 26 themes in six series (Classic, Gradient, Hong Kong, Dessert, Nature and Style), each in light and dark, following your system or fixed
-- Keyboard height: long-press Settings on the toolbar and drag on the keyboard (80% to 125%), typing as you go
+- Keyboard height and split keyboard: long-press Settings on the toolbar to drag the height (80% to 125%), or spread and pinch with two fingers in landscape on phones and tablets to split the keyboard and adjust the gap
 
 ### Download
 
@@ -159,7 +159,7 @@ Android only lets an APK signed with the same key replace the installed version;
 
 ### Privacy
 
-What you type stays on your phone. The only exception is when you tap a Translate or Rewrite option: that text goes through GInput's server (`backend/ai`) to Cloudflare's AI, and the server doesn't keep it. Handwriting is also recognised on your phone, but Google ML Kit, which it uses, sends Google diagnostic data that doesn't include what you write; you're asked the first time you use handwriting, and it starts only after you agree. Crash reports never include what you type and can be turned off. Usage statistics are off by default. See the [privacy policy](https://ginput.jetpiggy.com/privacy.html).
+What you type stays on your phone. The only exception is when you tap a Translate or Rewrite option: that text goes through GInput's server (`backend/ai`) to Cloudflare's AI, and the server doesn't keep it. Handwriting is also recognised on your phone, but Google ML Kit, which it uses, sends Google diagnostic data that doesn't include what you write; you're asked the first time you use handwriting, and it starts only after you agree. Crash reports never include what you type and can be turned off. Usage statistics send only anonymous counts of feature use; they are on by default and can be turned off. See the [privacy policy](https://ginput.jetpiggy.com/privacy.html).
 
 ### Building
 

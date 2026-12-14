@@ -13,7 +13,17 @@ internal enum class KeyboardLayout {
     PhoneLandscape,
 
     /** 平板（包括打開了的摺機）：直向和打橫都用手機直向的版面，按鍵區限闊、置中。 */
-    Tablet,
+    Tablet;
+
+    /** 開了設定的「數字行」時，字母上面有沒有獨立的一行數字鍵；手機橫向版面一律沒有。 */
+    fun hasNumberRow(numberRow: Boolean): Boolean = numberRow && this != PhoneLandscape
+
+    /** 候選列空閒時是否顯示數字 1–0（取代工具列，工具列改收進左側欄的工具鍵）。 */
+    fun showsBarDigits(numberRow: Boolean): Boolean = numberRow && this == PhoneLandscape
+
+    /** 語音輸入按鈕是否放在候選列的工具列最右邊；手機橫向版面放在右側欄。 */
+    val voiceInputInBar: Boolean
+        get() = this != PhoneLandscape
 }
 
 /** 螢幕最短邊到這個闊度（dp）就算平板。 */

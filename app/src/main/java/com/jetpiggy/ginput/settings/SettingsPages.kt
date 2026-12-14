@@ -444,6 +444,12 @@ internal fun AppearancePage(
             checked = keyboard.numberRow,
             onCheckedChange = { value -> onChange { it.copy(numberRow = value) } },
         )
+        SwitchRow(
+            title = stringResource(R.string.split_keyboard),
+            summary = stringResource(R.string.split_keyboard_summary),
+            checked = keyboard.splitKeyboard,
+            onCheckedChange = { value -> onChange { it.copy(splitKeyboard = value) } },
+        )
     }
 }
 
@@ -514,12 +520,13 @@ internal fun ThemesPage(
     }
 }
 
-/** 剪貼簿和常用短語：剪貼簿歷史開關和保留多久，以及打開常用短語頁。 */
+/** 剪貼簿和常用短語：剪貼簿歷史開關和保留多久，以及打開常用短語頁和常用圖片頁。 */
 @Composable
 internal fun ClipboardPage(
     settings: UserSettings,
     onChange: ((UserSettings) -> UserSettings) -> Unit,
     onOpenPhrases: () -> Unit,
+    onOpenImages: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -545,6 +552,7 @@ internal fun ClipboardPage(
             )
         }
         ActionRow(stringResource(R.string.saved_phrases), stringResource(R.string.saved_phrases_summary), onOpenPhrases)
+        ActionRow(stringResource(R.string.saved_images), stringResource(R.string.saved_images_summary), onOpenImages)
     }
 }
 

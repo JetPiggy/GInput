@@ -7,7 +7,7 @@ status: accepted
 ADR 0005 容許雲端翻譯和改寫送出原文。實行時還要決定兩件事：用哪個 AI 服務，以及怎樣限制每部手機每日用多少次，而又不送出任何識別碼。
 
 - AI 服務用 Cloudflare Workers AI 的 Gemma 4 26B（`@cf/google/gemma-4-26b-a4b-it`，關掉推理）。App 把工作和原文送往我們自己的 Worker（`backend/ai`），Worker 經 AI binding 呼叫模型：不用保管 API 金鑰，資料也只經 Cloudflare。2026-10-11 用 `tools/ai-eval` 的 165 句原創測試句比較了 Workers AI 免費方案可以用的 5 個模型：Gemma 4 26B 質素最好，陷阱句全部照譯，延遲和成本都低。
-- 每部手機每日可以用 50 次，雲端翻譯和改寫合計，按手機的本地日期，只在手機上數。請求只有工作和原文，沒有識別碼。
+- 每部手機每日可以用 200 次（2026-11-18 由 50 次調高；全部請求每日合共的 neurons 仍然有伺服器的上限），雲端翻譯和改寫合計，按手機的本地日期，只在手機上數。請求只有工作和原文，沒有識別碼。
 - 伺服器另設兩道上限，防止有人繞過手機上的次數：每個 IP 每分鐘的請求數（Workers 的 Rate Limiting，只在記憶體計算），以及全部請求每日（UTC）合共用的 neurons。到了上限，App 顯示「暫時未能使用」。
 
 ## Considered Options

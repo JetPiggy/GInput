@@ -57,6 +57,7 @@ private const val REPEAT_FASTEST_INTERVAL_MILLIS = 30L
 /**
  * 空白鍵：按一下打空格；按住左右掃，移過 touch slop 就開始游標滑動，不用像其他鍵移那麼遠。
  * split 不是 null 就分邊：左右兩半各自選中文或寫英文，按了哪一半看手指按下的位置。
+ * fixedChoice 不是 null（分體鍵盤加空白鍵分邊）時，整條空白鍵固定負責其中一邊的功能，並標示「中」或「英」。
  */
 @Composable
 internal fun RowScope.SpaceKey(
@@ -64,13 +65,20 @@ internal fun RowScope.SpaceKey(
     weight: Float,
     onKey: (KeyAction) -> Unit,
     split: SplitSpaceOrder? = null,
+    fixedChoice: SpaceChoice? = null,
 ) {
     val view = LocalView.current
     val slide = LocalCursorSlide.current
     val currentOnKey by rememberUpdatedState(onKey)
     val currentSplit by rememberUpdatedState(split)
+    val currentFixed by rememberUpdatedState(fixedChoice)
     val feedback by rememberUpdatedState(LocalKeyFeedback.current)
-    val description = stringResource(R.string.key_space)
+    val dimensions = LocalKeyboardDimensions.current
+    val description = when (fixedChoice) {
+        SpaceChoice.Chinese -> stringResource(R.string.key_space_chinese)
+        SpaceChoice.English -> stringResource(R.string.key_space_english)
+        null -> stringResource(R.string.key_space)
+    }
     var pressed by remember { mutableStateOf(false) }
     /** 分邊時按着的那一半。 */
     var pressedHalf by remember { mutableStateOf<SpaceChoice?>(null) }
@@ -91,25 +99,32 @@ internal fun RowScope.SpaceKey(
                     Modifier.clearAndSetSemantics {
                         contentDescription = description
                         role = Role.Button
-                        onClick { currentOnKey(KeyAction.Space); true }
+                        onClick {
+                            val fixed = currentFixed
+                            currentOnKey(if (fixed == null) KeyAction.Space else KeyAction.SplitSpace(fixed))
+                            true
+                        }
                     }
                 },
             )
             .pointerInput(slide) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val half = currentSplit?.choiceAt(left = down.position.x < size.width / 2f)
+                    val half = currentFixed ?: currentSplit?.choiceAt(left = down.position.x < size.width / 2f)
                     pressed = true
                     pressedHalf = half
                     feedback.press(view, KeySound.Space)
                     try {
                         while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
                             if (!change.pressed) {
                                 currentOnKey(if (half == null) KeyAction.Space else KeyAction.SplitSpace(half))
                                 break
                             }
-                            if (slide != null && abs(change.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                            val singleOrShift = slide?.shiftHeld == true || event.changes.count { it.pressed } <= 1
+                            if (slide != null && singleOrShift && abs(change.position.x - down.position.x) > viewConfiguration.touchSlop) {
                                 pressedHalf = null
                                 followCursorSlide(down.id, slide, view, feedback)
                                 break
@@ -121,13 +136,23 @@ internal fun RowScope.SpaceKey(
                     }
                 }
             },
+        contentAlignment = Alignment.Center,
     ) {
-        if (split != null) SplitSpaceHalves(split, pressedHalf, colors) { currentOnKey(KeyAction.SplitSpace(it)) }
+        when {
+            split != null -> SplitSpaceHalves(split, pressedHalf, colors) { currentOnKey(KeyAction.SplitSpace(it)) }
+            fixedChoice != null -> Text(
+                text = stringResource(
+                    if (fixedChoice == SpaceChoice.Chinese) R.string.key_space_label_chinese else R.string.key_space_label_english,
+                ),
+                color = colors.secondaryLabel,
+                style = tightText(dimensions.cornerSize),
+            )
+        }
     }
 }
 
 /** 分邊次序下，左半或右半是哪一樣。 */
-private fun SplitSpaceOrder.choiceAt(left: Boolean): SpaceChoice =
+internal fun SplitSpaceOrder.choiceAt(left: Boolean): SpaceChoice =
     if ((this == SplitSpaceOrder.ChineseLeft) == left) SpaceChoice.Chinese else SpaceChoice.English
 
 /**
@@ -226,19 +251,27 @@ internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (K
                         repeating = true
                         var interval = REPEAT_FIRST_INTERVAL_MILLIS
                         while (true) {
-                            currentOnKey(KeyAction.Delete)
+                            currentOnKey(KeyAction.DeleteRepeat)
                             feedback.press(view, KeySound.Delete)
                             delay(interval)
                             interval = (interval - REPEAT_SPEEDUP_MILLIS).coerceAtLeast(REPEAT_FASTEST_INTERVAL_MILLIS)
                         }
                     }
+                    var settled = false
+                    var cancelled = false
                     try {
                         while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) {
+                                cancelled = true
+                                repeat.cancel()
+                                break
+                            }
                             if (!change.pressed) break
                             val leftward = down.position.x - change.position.x
                             val slop = viewConfiguration.touchSlop
-                            if (!repeating && !selecting && leftward > slop) {
+                            if (!repeating && !selecting && event.changes.count { it.pressed } <= 1 && leftward > slop) {
                                 selecting = true
                                 repeat.cancel()
                             }
@@ -257,15 +290,22 @@ internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (K
                                 }
                             }
                         }
+                        settled = true
                     } finally {
                         repeat.cancel()
                         pressed = false
+                        // 手勢中途被系統取消時也要解除延後查詢，免得旗標一直留着。
+                        if (!settled && repeating) currentOnKey(KeyAction.RefreshCursorContext)
                     }
                     when {
+                        cancelled -> if (repeating) currentOnKey(KeyAction.RefreshCursorContext) else if (selecting) {
+                            currentOnKey(KeyAction.FinishBackwardSelection(delete = false))
+                        }
                         selecting -> currentOnKey(
                             KeyAction.FinishBackwardSelection(delete = selection.first > 0 || selection.second),
                         )
-                        !repeating -> currentOnKey(KeyAction.Delete)
+                        repeating -> currentOnKey(KeyAction.RefreshCursorContext)
+                        else -> currentOnKey(KeyAction.Delete)
                     }
                 }
             },

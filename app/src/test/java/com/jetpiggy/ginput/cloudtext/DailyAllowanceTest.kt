@@ -11,7 +11,7 @@ class DailyAllowanceTest {
 
     @Test
     fun fiftyUsesADay() {
-        assertEquals(50, LIMIT)
+        assertEquals(200, LIMIT)
         assertEquals(LIMIT, DailyAllowance().remaining(today))
         val used = (1..LIMIT).fold(DailyAllowance()) { allowance, _ -> allowance.use(today) }
         assertEquals(DailyAllowance(today, LIMIT), used)

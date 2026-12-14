@@ -16,7 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -27,8 +29,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -42,15 +46,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.settings.KeyboardHeight
+import com.jetpiggy.ginput.settings.SplitGap
+import kotlin.math.abs
 
 /**
- * 調整高度模式（docs/spec/v1.md「外觀和手感」的鍵盤高度）：長按工具列的「設定」打開，候選列上面多了 HeightAdjustStrip，
- * 下面的候選列和按鍵照常可以打字，一邊調整一邊試打。max 是這部裝置最高可以拉到的百分比（平板受螢幕高度限制）。
+ * 調整高度模式（docs/spec/v1.md「外觀和手感」的鍵盤高度，以及打橫時的「分體鍵盤」）：
+ * 長按工具列的「設定」打開，候選列上面多了 HeightAdjustStrip，下面的候選列和按鍵照常可以打字，一邊調整一邊試打。
+ * max 是這部裝置最高可以拉到的百分比（平板受螢幕高度限制）；canSplit 為 true（打橫）時也可以左右拖動調整分體中縫闊度。
  */
 @Stable
-internal class HeightAdjustment(initial: Int, val max: Int) {
-    /** 正在顯示的百分比：拖動時即時改變，鍵盤跟着變高變矮。 */
+internal class HeightAdjustment(
+    initial: Int,
+    val max: Int,
+    val canSplit: Boolean = false,
+    initialSplit: Boolean = false,
+    initialGapPercent: Int = SplitGap.DEFAULT,
+) {
+    /** 正在顯示的高度百分比：拖動時即時改變，鍵盤跟着變高變矮。 */
     var percent by mutableIntStateOf(initial.coerceAtMost(max))
+
+    /** 打橫時是否分成左右兩半。 */
+    var split by mutableStateOf(initialSplit)
+
+    /** 分體鍵盤的中縫闊度百分比（SplitGap.MIN 至 SplitGap.MAX）。 */
+    var gapPercent by mutableIntStateOf(SplitGap.nearest(initialGapPercent.toFloat()))
 }
 
 /** 調整列左邊的握把：兩條短橫線。 */
@@ -58,23 +77,46 @@ private val GripWidth = 18.dp
 private val GripThickness = 2.dp
 private val GripGap = 4.dp
 
+private enum class DragAxis { Undecided, Vertical, Horizontal }
+
 /**
- * 一隻手指拖動調整列：按下時手指在螢幕上的 y、當時的百分比和按鍵區的高度（px）。
- * 鍵盤底部不動，按鍵區的高度和百分比成正比，所以手指移了多少，按鍵區就高或矮多少。
+ * 一隻手指拖動調整列：上下拖動改鍵盤高度；canSplit 時左右拖動改分體中縫闊度（推回最窄就合併）。
+ * 鍵盤變高變矮時視窗也跟着移動，視窗裏的座標會追不上，所以一律用手指在螢幕上的 rawX / rawY 計算。
  */
-private class HeightDrag(private val startY: Float, val start: Int, private val startHeight: Float) {
-    fun percentAt(y: Float): Int = KeyboardHeight.nearest(start * (startHeight - (y - startY)) / startHeight)
+private class StripDrag(
+    val startX: Float,
+    val startY: Float,
+    val startPercent: Int,
+    private val startHeight: Float,
+    val startSplit: Boolean,
+    val startGapPercent: Int,
+    private val stripWidth: Float,
+) {
+    var axis = DragAxis.Undecided
+    private val startEffectiveGap = if (startSplit) startGapPercent else 0
+
+    fun percentAt(y: Float): Int = KeyboardHeight.nearest(startPercent * (startHeight - (y - startY)) / startHeight)
+
+    /** 傳回 (是否分體, 中縫百分比)；向左推到少於最小闊度一半時合併，並保留原本記住的中縫百分比。 */
+    fun splitAt(x: Float, currentGap: Int): Pair<Boolean, Int> {
+        val width = stripWidth.coerceAtLeast(1f)
+        val raw = startEffectiveGap + (x - startX) / width * 100f
+        return if (raw < SplitGap.MIN / 2f) {
+            false to currentGap
+        } else {
+            true to SplitGap.nearest(raw)
+        }
+    }
 }
 
 /** 調整列的觸控狀態，只在觸控事件裏讀寫，不用重組。 */
 private class StripTouch {
-    var drag: HeightDrag? = null
+    var drag: StripDrag? = null
 }
 
 /**
- * 調整列：左邊是握把、目前的百分比和說明，用一隻手指按住上下拖動，鍵盤上邊跟着手指，每過一格輕震一下，放手就用 onSave 存入設定；
- * 右邊是「還原」（回到 100%）和「完成」。keyArea 是按鍵區（不計候選列）的高度，和百分比成正比。
- * 鍵盤變高變矮時鍵盤視窗也跟着移動，視窗裏的座標會追不上，所以用手指在螢幕上的位置計算。
+ * 調整列：左邊是握把、目前的百分比和說明，用一隻手指按住上下拖動改高度（打橫時左右拖動改分體中縫闊度），每過一格輕震一下，
+ * 放手就存入設定；右邊是「分體／合併」（打橫時）、「還原」和「完成」。
  * TalkBack 把拖動的範圍當作調整桿，每次加減一格，即時存入。
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -84,13 +126,17 @@ internal fun HeightAdjustStrip(
     keyArea: Dp,
     colors: KeyboardColors,
     onSave: (Int) -> Unit,
+    onSaveSplit: (enabled: Boolean, gapPercent: Int) -> Unit = { _, _ -> },
     onReset: () -> Unit,
     onDone: () -> Unit,
 ) {
     val view = LocalView.current
+    val slop = LocalViewConfiguration.current.touchSlop
     val feedback by rememberUpdatedState(LocalKeyFeedback.current)
     val currentOnSave by rememberUpdatedState(onSave)
+    val currentOnSaveSplit by rememberUpdatedState(onSaveSplit)
     val keyAreaPx by rememberUpdatedState(with(LocalDensity.current) { keyArea.toPx() })
+    var stripWidthPx by remember { mutableFloatStateOf(1f) }
     val touch = remember(adjustment) { StripTouch() }
     val percent = adjustment.percent
     val label = stringResource(R.string.keyboard_height)
@@ -98,6 +144,7 @@ internal fun HeightAdjustStrip(
         modifier = Modifier
             .fillMaxWidth()
             .height(LocalKeyboardDimensions.current.barHeight)
+            .onSizeChanged { stripWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             // 底部一條分隔線，和下面的候選列分開。
             .drawBehind {
                 val line = 1.dp.toPx()
@@ -109,21 +156,52 @@ internal fun HeightAdjustStrip(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                // Compose 的觸控事件不提供螢幕座標，所以直接讀 MotionEvent 的 rawY。
+                // Compose 的觸控事件不提供螢幕座標，所以直接讀 MotionEvent 的 rawX 和 rawY。
                 .pointerInteropFilter { motion ->
                     when (motion.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> touch.drag = HeightDrag(motion.rawY, adjustment.percent, keyAreaPx)
+                        MotionEvent.ACTION_DOWN -> touch.drag = StripDrag(
+                            startX = motion.rawX,
+                            startY = motion.rawY,
+                            startPercent = adjustment.percent,
+                            startHeight = keyAreaPx,
+                            startSplit = adjustment.split,
+                            startGapPercent = adjustment.gapPercent,
+                            stripWidth = stripWidthPx,
+                        )
                         MotionEvent.ACTION_MOVE -> touch.drag?.let { drag ->
-                            val next = drag.percentAt(motion.rawY).coerceAtMost(adjustment.max)
-                            if (next != adjustment.percent) {
-                                adjustment.percent = next
-                                feedback.step(view)
+                            if (drag.axis == DragAxis.Undecided) {
+                                val dx = abs(motion.rawX - drag.startX)
+                                val dy = abs(motion.rawY - drag.startY)
+                                if (dx > slop || dy > slop) {
+                                    drag.axis = if (!adjustment.canSplit || dy >= dx) DragAxis.Vertical else DragAxis.Horizontal
+                                }
+                            }
+                            when (drag.axis) {
+                                DragAxis.Vertical -> {
+                                    val next = drag.percentAt(motion.rawY).coerceAtMost(adjustment.max)
+                                    if (next != adjustment.percent) {
+                                        adjustment.percent = next
+                                        feedback.step(view)
+                                    }
+                                }
+                                DragAxis.Horizontal -> {
+                                    val (nextSplit, nextGap) = drag.splitAt(motion.rawX, adjustment.gapPercent)
+                                    if (nextSplit != adjustment.split || nextGap != adjustment.gapPercent) {
+                                        adjustment.split = nextSplit
+                                        adjustment.gapPercent = nextGap
+                                        feedback.step(view)
+                                    }
+                                }
+                                DragAxis.Undecided -> Unit
                             }
                         }
                         // 放手、取消或多了一隻手指：停止拖動，有改動就存入。
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> touch.drag?.let { drag ->
                             touch.drag = null
-                            if (adjustment.percent != drag.start) currentOnSave(adjustment.percent)
+                            if (adjustment.percent != drag.startPercent) currentOnSave(adjustment.percent)
+                            if (adjustment.split != drag.startSplit || adjustment.gapPercent != drag.startGapPercent) {
+                                currentOnSaveSplit(adjustment.split, adjustment.gapPercent)
+                            }
                         }
                     }
                     true
@@ -156,20 +234,38 @@ internal fun HeightAdjustStrip(
                     )
                 }
             }
+            val heightText = stringResource(R.string.height_percent, percent)
+            val readout = if (adjustment.canSplit && adjustment.split) {
+                "$heightText · " + stringResource(R.string.adjust_split_percent, adjustment.gapPercent)
+            } else {
+                heightText
+            }
             Text(
-                text = stringResource(R.string.height_percent, percent),
+                text = readout,
                 color = colors.label,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 10.dp),
             )
             Text(
-                text = stringResource(R.string.adjust_height_hint),
+                text = stringResource(if (adjustment.canSplit) R.string.adjust_landscape_hint else R.string.adjust_height_hint),
                 color = colors.secondaryLabel,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+        if (adjustment.canSplit) {
+            BarItem(
+                text = stringResource(if (adjustment.split) R.string.adjust_merge_button else R.string.adjust_split_button),
+                colors = colors,
+                english = true,
+                onTap = {
+                    val next = !adjustment.split
+                    adjustment.split = next
+                    currentOnSaveSplit(next, adjustment.gapPercent)
+                },
             )
         }
         BarItem(stringResource(R.string.adjust_height_reset), colors, english = true, onTap = onReset)

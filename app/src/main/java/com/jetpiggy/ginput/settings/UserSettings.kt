@@ -29,6 +29,17 @@ data class KeyboardHeight(val portrait: Int = STANDARD, val landscape: Int = STA
     }
 }
 
+/** 分體鍵盤中間空位（中縫）佔按鍵區闊度的百分比，由 MIN 到 MAX，每格 STEP。 */
+object SplitGap {
+    const val MIN = 10
+    const val DEFAULT = 20
+    const val MAX = 40
+    const val STEP = 5
+
+    /** 最近的一格，不超出範圍。 */
+    fun nearest(percent: Float): Int = ((percent / STEP).roundToInt() * STEP).coerceIn(MIN, MAX)
+}
+
 /** 按鍵標示：字母鍵上英文字母和倉頡字根怎樣顯示。 */
 enum class KeyLabels {
     /** 英文字母大、倉頡字根小（預設）。 */
@@ -175,6 +186,10 @@ data class KeyboardSettings(
     val labels: KeyLabels = KeyLabels.LettersLarge,
     /** 字母上面常駐的數字行；預設開啟。 */
     val numberRow: Boolean = true,
+    /** 打橫時把按鍵分成左右兩半（分體鍵盤）；預設關閉，直向時不分體。 */
+    val splitKeyboard: Boolean = false,
+    /** 分體鍵盤中縫佔按鍵區闊度的百分比（SplitGap）。 */
+    val splitGapPercent: Int = SplitGap.DEFAULT,
     /** 按鍵放大預覽 */
     val keyPreview: Boolean = true,
     val vibration: KeyVibration = KeyVibration.System,
@@ -236,8 +251,8 @@ data class UserSettings(
     val keyboard: KeyboardSettings = KeyboardSettings(),
     /** 當機回報（ADR 0001）。 */
     val crashReports: Boolean = true,
-    /** 使用統計（ADR 0001）。 */
-    val usageStats: Boolean = false,
+    /** 使用統計（ADR 0016）；預設開啟，首次設定精靈有一頁說明，可以關掉。 */
+    val usageStats: Boolean = true,
     /** 已經同意雲端翻譯和改寫第一次使用時的說明（ADR 0015）。 */
     val cloudNoticeAccepted: Boolean = false,
     /** 已經完成首次設定精靈。 */

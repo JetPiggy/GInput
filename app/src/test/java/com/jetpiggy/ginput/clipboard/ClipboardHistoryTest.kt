@@ -10,7 +10,10 @@ import org.junit.Test
 
 class ClipboardHistoryTest {
 
-    private val ClipboardHistory.texts get() = items.map { it.text }
+    private val ClipboardHistory.texts get() = items.map { (it.content as ClipContent.Text).text }
+
+    private val png = "a".repeat(64) + ".png"
+    private val gif = "b".repeat(64) + ".gif"
 
     @Test
     fun newestFirstAndCopyingAgainMovesToTheFront() {
@@ -27,8 +30,8 @@ class ClipboardHistoryTest {
     fun keepsAtMostTwentyItems() {
         val history = (1..MAX_ITEMS + 5).fold(ClipboardHistory()) { history, n -> history.add("$n", n * 1_000L) }
         assertEquals(MAX_ITEMS, history.items.size)
-        assertEquals("${MAX_ITEMS + 5}", history.items.first().text)
-        assertEquals("6", history.items.last().text)
+        assertEquals(ClipContent.Text("${MAX_ITEMS + 5}"), history.items.first().content)
+        assertEquals(ClipContent.Text("6"), history.items.last().content)
     }
 
     @Test
@@ -76,7 +79,7 @@ class ClipboardHistoryTest {
 
     @Test
     fun removingDoesNotForgetWhatWasSeen() {
-        val history = ClipboardHistory().add("一", 1_000).add("二", 2_000).remove("二")
+        val history = ClipboardHistory().add("一", 1_000).add("二", 2_000).remove(ClipContent.Text("二"))
         assertEquals(listOf("一"), history.texts)
         assertEquals(2_000, history.lastSeen)
     }
@@ -106,5 +109,50 @@ class ClipboardHistoryTest {
         assertEquals(listOf("一", "二"), history.texts)
         assertEquals(3_000, history.items.first().copiedAt)
         assertEquals(9_000, history.lastSeen)
+    }
+
+    @Test
+    fun imagesShareTheListWithTextAndAreDedupedByContent() {
+        val history = ClipboardHistory()
+            .add("一", 1_000)
+            .addImage(png, 2_000)
+            .addImage(gif, 3_000)
+            .addImage(png, 4_000)
+        assertEquals(
+            listOf(ClipContent.Image(png), ClipContent.Image(gif), ClipContent.Text("一")),
+            history.items.map { it.content },
+        )
+        assertEquals(setOf(png, gif), history.imageNames)
+        // 圖片和文字合共最多 20 項。
+        val full = (1..MAX_ITEMS).fold(history) { h, n -> h.add("$n", 10_000L + n) }
+        assertEquals(MAX_ITEMS, full.items.size)
+        assertEquals(emptySet<String>(), full.imageNames)
+    }
+
+    @Test
+    fun imageNamesMustComeFromClipImage() {
+        val history = ClipboardHistory().addImage("../history.json", 1_000)
+        assertEquals(emptyList<ClipboardItem>(), history.items)
+        assertEquals(1_000, history.lastSeen)
+    }
+
+    @Test
+    fun removingAnImageKeepsTheText() {
+        val history = ClipboardHistory().add("一", 1_000).addImage(png, 2_000).remove(ClipContent.Image(png))
+        assertEquals(listOf("一"), history.texts)
+        assertEquals(emptySet<String>(), history.imageNames)
+    }
+
+    @Test
+    fun storageKeepsImagesAndReadsOldFiles() {
+        val history = ClipboardHistory().add("一", 1_000).addImage(gif, 2_000)
+        assertEquals(history, ClipboardHistory.fromJson(history.toJson()))
+        val json = """{"lastSeen": 5000, "items": [
+            {"image": "$png", "copiedAt": 2000},
+            {"image": "evil.png", "copiedAt": 3000},
+            {"text": "舊版", "copiedAt": 1000}
+        ]}"""
+        val stored = ClipboardHistory.fromJson(json)
+        assertEquals(listOf(ClipContent.Image(png), ClipContent.Text("舊版")), stored.items.map { it.content })
     }
 }

@@ -5,7 +5,9 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.util.Log
@@ -13,6 +15,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -24,12 +28,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.lifecycle.lifecycleScope
 import com.jetpiggy.ginput.BuildConfig
 import com.jetpiggy.ginput.R
+import com.jetpiggy.ginput.clipboard.ClipContent
+import com.jetpiggy.ginput.clipboard.ClipImage
 import com.jetpiggy.ginput.clipboard.ClipboardHistory
 import com.jetpiggy.ginput.clipboard.ClipboardHistoryFile
+import com.jetpiggy.ginput.clipboard.ImageFiles
+import com.jetpiggy.ginput.clipboard.ImageProvider
+import com.jetpiggy.ginput.clipboard.ImageRef
+import com.jetpiggy.ginput.clipboard.ImageSource
+import com.jetpiggy.ginput.clipboard.ImageType
 import com.jetpiggy.ginput.clipboard.PhraseStore
+import com.jetpiggy.ginput.clipboard.SavedImageStore
+import com.jetpiggy.ginput.clipboard.SavedImages
 import com.jetpiggy.ginput.clipboard.SavedPhrases
 import com.jetpiggy.ginput.cloudtext.CloudTextClient
 import com.jetpiggy.ginput.cloudtext.CloudTextState
@@ -38,6 +54,7 @@ import com.jetpiggy.ginput.cloudtext.CloudTool
 import com.jetpiggy.ginput.cloudtext.DailyAllowance
 import com.jetpiggy.ginput.cloudtext.DailyAllowanceFile
 import com.jetpiggy.ginput.cloudtext.FailReason
+import com.jetpiggy.ginput.cloudtext.SourceField
 import com.jetpiggy.ginput.cloudtext.SourceRead
 import com.jetpiggy.ginput.cloudtext.SourceText
 import com.jetpiggy.ginput.cloudtext.TextTask
@@ -68,6 +85,9 @@ import com.jetpiggy.ginput.settings.ClipboardRetention
 import com.jetpiggy.ginput.settings.KeyboardSettings
 import com.jetpiggy.ginput.settings.MainActivity
 import com.jetpiggy.ginput.settings.SettingsStore
+import com.jetpiggy.ginput.settings.SplitGap
+import com.jetpiggy.ginput.typing.BackwardContext
+import com.jetpiggy.ginput.typing.CursorContext
 import com.jetpiggy.ginput.typing.FieldKind
 import com.jetpiggy.ginput.typing.KeyboardState
 import com.jetpiggy.ginput.typing.TypingSession
@@ -81,11 +101,14 @@ import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class GInputImeService : LifecycleInputMethodService() {
 
@@ -94,6 +117,7 @@ class GInputImeService : LifecycleInputMethodService() {
     private var emojiKeywords: EmojiKeywords? = null
     private lateinit var settingsStore: SettingsStore
     private lateinit var phraseStore: PhraseStore
+    private lateinit var savedImageStore: SavedImageStore
     private lateinit var usageStats: UsageStats
 
     /** 網站公佈的新版本和公告。 */
@@ -122,6 +146,26 @@ class GInputImeService : LifecycleInputMethodService() {
     private var clipboardHistoryEnabled by mutableStateOf(true)
     private var clipboardRetention by mutableStateOf(ClipboardRetention.Hour)
     private var phrases by mutableStateOf(SavedPhrases())
+    private var savedImages by mutableStateOf(SavedImages())
+
+    /** 目前的文字框接受的圖片類型（EditorInfo 的 content MIME types）；空的就是不接受圖片。 */
+    private var imageTypes by mutableStateOf<List<String>>(emptyList())
+
+    /** 剪貼簿歷史的圖片檔逐件處理：讀入和刪除不會同時進行。 */
+    private val clipboardImageFiles = Dispatchers.IO.limitedParallelism(1)
+
+    /** 向文字框查詢自動大寫和游標前文字用的單一背景執行緒：避免對方 App 卡住時阻塞主執行緒造成 ANR。 */
+    private val cursorContextDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private var cursorContextJob: Job? = null
+    private var cursorTextJob: Job? = null
+    private var backwardContextJob: Job? = null
+
+    /** 手寫辨識和雲端工具讀取原文各自用獨立的單一背景執行緒，不會被游標查詢互相拖慢。 */
+    private val handwritingContextDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private var handwritingContextJob: Job? = null
+    private val cloudSourceDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private var cloudSourceJob: Job? = null
+    private var writeImageJob: Job? = null
     private var cloudText by mutableStateOf(CloudTextState())
 
     /** 工具列有「手寫」（設定，預設開啟）。未同意說明（handwriting.accepted）之前不碰 ML Kit（ADR 0015）。 */
@@ -176,15 +220,22 @@ class GInputImeService : LifecycleInputMethodService() {
     override fun onCreate() {
         super.onCreate()
         // 手機打橫時開孔在鍵盤的左邊或右邊（螢幕的短邊）：鍵盤視窗伸到開孔旁邊，底色不會斷開；按鍵由鍵盤畫面避開開孔。
+        // Android 15 起 SHORT_EDGES 已淘汰，改用 ALWAYS。
         window.window?.let { softInput ->
             softInput.attributes = softInput.attributes.apply {
-                layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    @Suppress("DEPRECATION")
+                    LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
             }
             // 三按鈕導航時系統在導航列加半透明的遮罩，淺色鍵盤上差不多全白；圖示已經按底色揀深淺，不用遮罩。
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) softInput.isNavigationBarContrastEnforced = false
         }
         settingsStore = SettingsStore.get(this)
         phraseStore = PhraseStore.get(this)
+        savedImageStore = SavedImageStore.get(this)
         keyboardSettings = settingsStore.settings.value.keyboardOnScreen
         whatsNew = checkWhatsNew()
         usageStats = UsageStats(applicationContext, settingsStore, lifecycleScope).also { it.load() }
@@ -216,6 +267,9 @@ class GInputImeService : LifecycleInputMethodService() {
         }
         lifecycleScope.launch {
             phraseStore.phrases.collect { phrases = it }
+        }
+        lifecycleScope.launch {
+            savedImageStore.images.collect { savedImages = it }
         }
         // 只讀狀態，不會初始化 ML Kit。
         lifecycleScope.launch {
@@ -294,10 +348,12 @@ class GInputImeService : LifecycleInputMethodService() {
                         emojiCategories = emojiCategories,
                         recentEmoji = recentEmoji,
                         clipboard = ClipboardContent(
-                            history = clipboardHistory.items.map { it.text },
+                            history = clipboardHistory.items.map { it.content },
                             historyEnabled = clipboardHistoryEnabled,
                             retention = clipboardRetention,
                             phrases = phrases.items,
+                            images = savedImages.items,
+                            imageTypes = imageTypes,
                         ),
                         onKey = ::handleKey,
                         navigationBar = navigationBar,
@@ -365,6 +421,8 @@ class GInputImeService : LifecycleInputMethodService() {
 
     override fun onStartInputView(editorInfo: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
+        cancelTypingQueries()
+        writeImageJob?.cancel()
         session?.finish()
         val info = editorInfo ?: EditorInfo()
         val previousField = field
@@ -372,6 +430,7 @@ class GInputImeService : LifecycleInputMethodService() {
         hasSelection = info.initialSelStart >= 0 && info.initialSelStart != info.initialSelEnd
         learning = info.allowsLearning()
         passwordField = info.isPassword()
+        imageTypes = EditorInfoCompat.getContentMimeTypes(info).toList()
         // 每次打開鍵盤都重新查看，使用者剛到系統設定啟用了語音輸入法也看得到。
         voiceInput = when {
             passwordField || info.disallowsMicrophone() -> VoiceInputKey.Hidden
@@ -391,6 +450,13 @@ class GInputImeService : LifecycleInputMethodService() {
             offerCompletions = (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0,
             onStateChanged = { keyboardState = it },
             onWrite = { kind -> kind.usageEvent?.let(::recordUsage) },
+            autoCapMode = info.autoCapMode(),
+            initialContext = info.initialCursorContext(TypingSession.PUNCTUATION_CONTEXT_LENGTH),
+            initialSelStart = info.initialSelStart,
+            initialSelEnd = info.initialSelEnd,
+            readCursorContext = ::readCursorContext,
+            readTextBefore = ::readTextBefore,
+            readBackwardContext = ::readBackwardContext,
         ).also { it.start() }
         // 文字框的種類沒變的話，鍵盤仍然停在翻譯面板或改寫面板：同一個文字框保留處理中的工作和結果，
         // 換了文字框就重新讀原文。種類變了，鍵盤會回到字母頁。
@@ -407,12 +473,21 @@ class GInputImeService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        cancelTypingQueries()
+        cloudSourceJob?.cancel()
+        writeImageJob?.cancel()
         session?.finish()
         cloudJob?.cancel()
         clearHandwriting()
         handwriting = handwriting.copy(hidden = handwriting.hidden + 1)
         usageStats.save()
         super.onFinishInputView(finishingInput)
+    }
+
+    private fun cancelTypingQueries() {
+        cursorContextJob?.cancel()
+        cursorTextJob?.cancel()
+        backwardContextJob?.cancel()
     }
 
     override fun onUpdateSelection(
@@ -441,12 +516,16 @@ class GInputImeService : LifecycleInputMethodService() {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             KeyAction.OpenClipboard -> purgeClipboard()
             KeyAction.ManagePhrases -> startActivity(MainActivity.phrasesIntent(this))
+            KeyAction.ManageImages -> startActivity(MainActivity.imagesIntent(this))
             KeyAction.VoiceInput -> switchToVoiceInput()
             KeyAction.VoiceInputSettings ->
                 startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             is KeyAction.SavePhrase -> savePhrase(action.text)
-            is KeyAction.DeleteClipboardItem -> updateHistory(clipboardHistory.remove(action.text))
+            is KeyAction.DeleteClipboardItem -> updateHistory(clipboardHistory.remove(action.content))
             is KeyAction.DeletePhrase -> phraseStore.update { it.remove(action.text) }
+            is KeyAction.WriteImage -> writeImage(action.image)
+            is KeyAction.SaveImage -> saveImage(action.name)
+            is KeyAction.DeleteSavedImage -> savedImageStore.update { it.remove(action.name) }
             is KeyAction.OpenCloudTool -> openCloudTool(action.tool)
             KeyAction.AcceptCloudNotice -> settingsStore.update { it.copy(cloudNoticeAccepted = true) }
             is KeyAction.RunTextTask -> runTextTask(action.task)
@@ -468,6 +547,10 @@ class GInputImeService : LifecycleInputMethodService() {
             is KeyAction.SetKeyboardHeight -> settingsStore.update {
                 it.copy(keyboard = it.keyboard.copy(height = it.keyboard.height.withPercent(action.landscape, action.percent)))
             }
+            is KeyAction.SetSplitKeyboard -> settingsStore.update {
+                val gap = action.gapPercent?.let { percent -> SplitGap.nearest(percent.toFloat()) } ?: it.keyboard.splitGapPercent
+                it.copy(keyboard = it.keyboard.copy(splitKeyboard = action.enabled, splitGapPercent = gap))
+            }
             else -> session?.let { type(it, action) }
         }
     }
@@ -481,6 +564,7 @@ class GInputImeService : LifecycleInputMethodService() {
             is KeyAction.SplitSpace -> session.space(action.choice)
             KeyAction.Enter -> session.enter()
             KeyAction.Delete -> session.delete()
+            KeyAction.DeleteRepeat -> session.delete(refreshContext = false)
             KeyAction.Shift -> session.shift()
             is KeyAction.PickCandidate -> session.candidate(action.text)
             is KeyAction.PickEnglish -> session.englishSuggestion(action.word)
@@ -505,7 +589,8 @@ class GInputImeService : LifecycleInputMethodService() {
             }
             is KeyAction.WriteClipboardItem -> session.symbol(action.text)
             is KeyAction.WritePhrase -> session.symbol(action.text)
-            is KeyAction.MoveCursor -> session.moveCursor(action.steps, action.select)
+            is KeyAction.MoveCursor -> session.moveCursor(action.steps, action.select, refreshContext = false)
+            KeyAction.RefreshCursorContext -> session.refreshCursorContext()
             is KeyAction.SelectBackward -> session.selectBackward(action.words, action.wholeLine)
             is KeyAction.FinishBackwardSelection -> session.finishBackwardSelection(action.delete)
             KeyAction.ShowInputMethodPicker,
@@ -516,11 +601,15 @@ class GInputImeService : LifecycleInputMethodService() {
             KeyAction.OpenSettings,
             KeyAction.OpenClipboard,
             KeyAction.ManagePhrases,
+            KeyAction.ManageImages,
             KeyAction.VoiceInput,
             KeyAction.VoiceInputSettings,
             is KeyAction.SavePhrase,
             is KeyAction.DeleteClipboardItem,
             is KeyAction.DeletePhrase,
+            is KeyAction.WriteImage,
+            is KeyAction.SaveImage,
+            is KeyAction.DeleteSavedImage,
             is KeyAction.OpenCloudTool,
             KeyAction.AcceptCloudNotice,
             is KeyAction.RunTextTask,
@@ -531,7 +620,8 @@ class GInputImeService : LifecycleInputMethodService() {
             KeyAction.RetryHandwritingDownload,
             KeyAction.CloseHandwriting,
             KeyAction.DismissWhatsNew,
-            is KeyAction.SetKeyboardHeight -> Unit
+            is KeyAction.SetKeyboardHeight,
+            is KeyAction.SetSplitKeyboard -> Unit
         }
     }
 
@@ -567,6 +657,8 @@ class GInputImeService : LifecycleInputMethodService() {
             is KeyAction.WriteClipboardItem -> UsageEvent.ClipboardItem
             is KeyAction.WritePhrase -> UsageEvent.Phrase
             is KeyAction.SavePhrase -> UsageEvent.SavePhrase
+            is KeyAction.WriteImage -> UsageEvent.Image
+            is KeyAction.SaveImage -> UsageEvent.SaveImage
             KeyAction.OpenClipboard -> UsageEvent.ClipboardPanel
             is KeyAction.FinishBackwardSelection -> if (delete) UsageEvent.DeleteSwipe else null
             is KeyAction.ForgetCandidate -> UsageEvent.Forget
@@ -602,52 +694,82 @@ class GInputImeService : LifecycleInputMethodService() {
         if (tool == cloudTool) refreshCloudSource() else startCloudTool(tool)
     }
 
-    /** 開始用翻譯面板或改寫面板：讀原文；之前未完成的處理不再理會。 */
+    /** 開始用翻譯面板或改寫面板：在背景讀原文；之前未完成的處理不再理會。 */
     private fun startCloudTool(tool: CloudTool) {
         cloudJob?.cancel()
+        cloudSourceJob?.cancel()
         cloudTool = tool
         cloudSource = null
-        val read = SourceText.read(editor, hasSelection)
         cloudText = cloudText.copy(
             remaining = allowance.remaining(LocalDate.now()),
-            source = read.preview,
-            status = read.status,
+            source = "",
+            status = CloudTextStatus.Ready,
         )
+        val connection = currentInputConnection
+        val selection = hasSelection
+        cloudSourceJob = lifecycleScope.launch {
+            val read = withContext(cloudSourceDispatcher) {
+                SourceText.read(readOnlySourceField(connection), selection)
+            }
+            if (cloudTool == tool && cloudText.status !is CloudTextStatus.Working && cloudText.status !is CloudTextStatus.Done) {
+                cloudText = cloudText.copy(source = read.preview, status = read.status)
+            }
+        }
     }
 
     /**
-     * 選取範圍變了：重新讀原文，例如原文太長時選取了其中一部分。處理中或已有結果時不變，取代前會再核對。
+     * 選取範圍變了：在背景重新讀原文，例如原文太長時選取了其中一部分。處理中或已有結果時不變，取代前會再核對。
      * 原文沒有變的話，保留失敗的訊息。
      */
     private fun refreshCloudSource() {
         val status = cloudText.status
         if (cloudTool == null || status is CloudTextStatus.Working || status is CloudTextStatus.Done) return
-        val read = SourceText.read(editor, hasSelection)
-        val unchanged = read.preview == cloudText.source &&
-            (read.status == status || status is CloudTextStatus.Failed && read is SourceRead.Found)
-        if (!unchanged) cloudText = cloudText.copy(source = read.preview, status = read.status)
+        cloudSourceJob?.cancel()
+        val connection = currentInputConnection
+        val selection = hasSelection
+        cloudSourceJob = lifecycleScope.launch {
+            val read = withContext(cloudSourceDispatcher) {
+                SourceText.read(readOnlySourceField(connection), selection)
+            }
+            val currentStatus = cloudText.status
+            if (cloudTool == null || currentStatus is CloudTextStatus.Working || currentStatus is CloudTextStatus.Done) return@launch
+            val unchanged = read.preview == cloudText.source &&
+                (read.status == currentStatus || currentStatus is CloudTextStatus.Failed && read is SourceRead.Found)
+            if (!unchanged) cloudText = cloudText.copy(source = read.preview, status = read.status)
+        }
     }
 
     /** 翻譯面板或改寫面板的選項：把原文送出處理。只有成功才計入每日次數。 */
     private fun runTextTask(task: TextTask) {
         if (!cloudText.noticeAccepted || cloudText.status == CloudTextStatus.Working(task)) return
         // 以鍵盤正在顯示的面板為準。
-        if (task.tool != cloudTool) startCloudTool(task.tool)
+        if (task.tool != cloudTool) {
+            cloudJob?.cancel()
+            cloudSourceJob?.cancel()
+            cloudTool = task.tool
+            cloudSource = null
+        }
         if (allowance.remaining(LocalDate.now()) == 0) {
             cloudText = cloudText.copy(remaining = 0)
             return
         }
-        // 按下時再讀一次原文：打開面板之後文字框可能改動過。
-        val read = SourceText.read(editor, hasSelection)
-        if (read !is SourceRead.Found) {
-            cloudText = cloudText.copy(source = read.preview, status = read.status)
-            return
-        }
-        val source = read.source
+        cloudSourceJob?.cancel()
         cloudJob?.cancel()
-        cloudSource = source
-        cloudText = cloudText.copy(source = read.preview, status = CloudTextStatus.Working(task))
+        val connection = currentInputConnection
+        val selection = hasSelection
+        cloudText = cloudText.copy(status = CloudTextStatus.Working(task))
         cloudJob = lifecycleScope.launch {
+            // 按下時在背景再讀一次原文：打開面板之後文字框可能改動過。
+            val read = withContext(cloudSourceDispatcher) {
+                SourceText.read(readOnlySourceField(connection), selection)
+            }
+            if (read !is SourceRead.Found) {
+                cloudText = cloudText.copy(source = read.preview, status = read.status)
+                return@launch
+            }
+            val source = read.source
+            cloudSource = source
+            cloudText = cloudText.copy(source = read.preview, status = CloudTextStatus.Working(task))
             val outcome = withContext(Dispatchers.IO) { cloudClient.run(task, source.trimmed) }
             if (outcome is CloudTextClient.Outcome.Done) {
                 allowanceLoad.join()
@@ -667,16 +789,29 @@ class GInputImeService : LifecycleInputMethodService() {
         }
     }
 
-    /** 用結果取代原文；文字框改動過就不取代，並提示。 */
+    /** 用結果取代原文；文字框改動過就不取代，並提示。面板按下「取代」後即刻關閉，所以先記下需要的欄位。 */
     private fun applyTextResult() {
         val done = cloudText.status as? CloudTextStatus.Done ?: return
         val source = cloudSource ?: return
-        if (SourceText.replace(editor, source, done.result, hasSelection)) {
-            // 文字框的內容換了，自動大寫等狀態要重新看。
-            session?.finish()
-            session?.start()
-        } else {
-            Toast.makeText(this, R.string.cloud_changed, Toast.LENGTH_SHORT).show()
+        val connection = currentInputConnection ?: return
+        val selection = hasSelection
+        lifecycleScope.launch {
+            val current = withContext(cloudSourceDispatcher) {
+                source.matchingCurrent(SourceText.read(readOnlySourceField(connection), selection))
+            }
+            if (currentInputConnection === connection && current != null) {
+                val text = source.withResult(done.result)
+                if (current.selection) {
+                    editor.replaceSelection(text)
+                } else {
+                    editor.replaceAroundCursor(current.before, current.after, text)
+                }
+                // 文字框的內容換了，自動大寫等狀態要重新看。
+                session?.finish()
+                session?.start()
+            } else {
+                Toast.makeText(this@GInputImeService, R.string.cloud_changed, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -684,23 +819,157 @@ class GInputImeService : LifecycleInputMethodService() {
     private fun closeCloudTool() {
         cloudJob?.cancel()
         cloudJob = null
+        cloudSourceJob?.cancel()
+        cloudSourceJob = null
         cloudTool = null
         cloudSource = null
         cloudText = cloudText.copy(source = "", status = CloudTextStatus.Ready)
     }
 
+    /** 在背景執行緒向固定的 InputConnection 讀取原文；前一次呼叫已卡住逾時就略過第二次呼叫。 */
+    private fun readOnlySourceField(connection: InputConnection?): SourceField = object : SourceField {
+        private var stalled = false
+
+        override fun selectedText(): String? =
+            runCatching { connection?.getSelectedText(0)?.toString() }.getOrNull()
+
+        override fun textBeforeCursor(length: Int): String {
+            if (connection == null) return ""
+            val started = SystemClock.elapsedRealtime()
+            val text = runCatching { connection.getTextBeforeCursor(length, 0)?.toString().orEmpty() }.getOrDefault("")
+            stalled = SystemClock.elapsedRealtime() - started >= CURSOR_CONTEXT_STALL_MILLIS
+            return text
+        }
+
+        override fun textAfterCursor(length: Int): String {
+            if (connection == null || stalled) return ""
+            return runCatching { connection.getTextAfterCursor(length, 0)?.toString().orEmpty() }.getOrDefault("")
+        }
+
+        override fun replaceSelection(text: String) = Unit
+        override fun replaceAroundCursor(before: Int, after: Int, text: String) = Unit
+    }
+
+    /**
+     * 在背景向文字框查詢游標處的自動大寫和游標前文字。
+     * RemoteInputConnection 的查詢最多會阻塞 2 秒；在主執行緒直接呼叫的話，對方 App 慢或卡住時連按兩鍵就會觸發 ANR。
+     * 連續按鍵會取消尚未執行的舊查詢；若前一個查詢已經卡住逾時，就不必再做第二個查詢，保留現有狀態。
+     */
+    private fun readCursorContext(
+        needCaps: Boolean,
+        needTextBefore: Boolean,
+        deliver: (CursorContext) -> Unit,
+    ) {
+        val connection = currentInputConnection
+        val info = currentInputEditorInfo
+        val checkCaps = needCaps && info?.requestsAutoCapitalize() == true
+        if (!checkCaps && !needTextBefore) {
+            cursorContextJob?.cancel()
+            deliver(CursorContext(capsMode = if (needCaps) false else null))
+            return
+        }
+        if (connection == null) {
+            cursorContextJob?.cancel()
+            deliver(CursorContext(capsMode = if (needCaps) false else null, textBefore = if (needTextBefore) "" else null))
+            return
+        }
+        val inputType = info?.inputType ?: 0
+        cursorContextJob?.cancel()
+        cursorContextJob = lifecycleScope.launch {
+            val context = withContext(cursorContextDispatcher) {
+                var stalled = false
+                val capsMode = when {
+                    !needCaps -> null
+                    !checkCaps -> false
+                    else -> {
+                        val started = SystemClock.elapsedRealtime()
+                        val result = runCatching { connection.getCursorCapsMode(inputType) != 0 }.getOrNull()
+                        stalled = SystemClock.elapsedRealtime() - started >= CURSOR_CONTEXT_STALL_MILLIS
+                        if (stalled) null else result
+                    }
+                }
+                val textBefore = if (needTextBefore && !stalled && isActive) {
+                    runCatching {
+                        connection.getTextBeforeCursor(TypingSession.PUNCTUATION_CONTEXT_LENGTH, 0)?.toString()
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                CursorContext(capsMode = capsMode, textBefore = textBefore)
+            }
+            deliver(context)
+        }
+    }
+
+    /** 在背景讀取游標前最多 length 個字元（換相關符號和核對智能刪空格用）。 */
+    private fun readTextBefore(length: Int, deliver: (String?) -> Unit) {
+        val connection = currentInputConnection
+        if (connection == null) {
+            cursorTextJob?.cancel()
+            deliver("")
+            return
+        }
+        cursorTextJob?.cancel()
+        cursorTextJob = lifecycleScope.launch {
+            val text = withContext(cursorContextDispatcher) {
+                runCatching { connection.getTextBeforeCursor(length, 0)?.toString() }.getOrNull()
+            }
+            deliver(text)
+        }
+    }
+
+    /** 在背景讀取 Delete 鍵向左掃所需的游標位置和游標前文字；若讀位置已逾時就略過讀文字。 */
+    private fun readBackwardContext(deliver: (BackwardContext?) -> Unit) {
+        val connection = currentInputConnection
+        if (connection == null) {
+            backwardContextJob?.cancel()
+            deliver(null)
+            return
+        }
+        backwardContextJob?.cancel()
+        backwardContextJob = lifecycleScope.launch {
+            val context = withContext(cursorContextDispatcher) {
+                val started = SystemClock.elapsedRealtime()
+                val request = ExtractedTextRequest().apply { hintMaxChars = TypingSession.BACKWARD_CONTEXT_LENGTH }
+                val extracted = runCatching { connection.getExtractedText(request, 0) }.getOrNull()
+                val cursor = if (extracted == null || extracted.selectionEnd < 0) {
+                    null
+                } else {
+                    extracted.startOffset + extracted.selectionEnd
+                }
+                val stalled = SystemClock.elapsedRealtime() - started >= CURSOR_CONTEXT_STALL_MILLIS
+                if (cursor == null || stalled || !isActive) {
+                    null
+                } else {
+                    val before = runCatching {
+                        connection.getTextBeforeCursor(TypingSession.BACKWARD_CONTEXT_LENGTH, 0)?.toString()
+                    }.getOrNull()
+                    before?.let { BackwardContext(cursor, it) }
+                }
+            }
+            deliver(context)
+        }
+    }
+
     /**
      * 手寫板的筆跡改變了：辨識整個字，候選列列出結果。筆跡清走了就收起候選字。
-     * 游標前的文字只交給手機上的 ML Kit 提高準確度，不會送出。
+     * 游標前的文字只交給手機上的 ML Kit 提高準確度，不會送出；獨立執行緒加上短逾時，對方 App 卡住也不拖慢出字。
      */
     private fun recognizeHandwriting(ink: InkStrokes) {
         handwritingJob?.cancel()
+        handwritingContextJob?.cancel()
         if (ink.isEmpty || !handwritingEnabled || !handwriting.accepted) {
             handwriting = handwriting.copy(candidates = emptyList())
             return
         }
-        val before = editor.textBeforeCursor(Handwriting.PRE_CONTEXT_LENGTH)
+        val connection = currentInputConnection
+        val fallback = session?.knownTextBefore(Handwriting.PRE_CONTEXT_LENGTH).orEmpty()
+        val query = lifecycleScope.async(handwritingContextDispatcher) {
+            runCatching { connection?.getTextBeforeCursor(Handwriting.PRE_CONTEXT_LENGTH, 0)?.toString() }.getOrNull()
+        }
+        handwritingContextJob = query
         handwritingJob = lifecycleScope.launch {
+            val before = withTimeoutOrNull(HANDWRITING_CONTEXT_TIMEOUT_MILLIS) { query.await() } ?: fallback
             val candidates = Handwriting.get(applicationContext).recognize(ink, before)
             handwriting = handwriting.copy(candidates = candidates)
         }
@@ -710,6 +979,8 @@ class GInputImeService : LifecycleInputMethodService() {
     private fun clearHandwriting() {
         handwritingJob?.cancel()
         handwritingJob = null
+        handwritingContextJob?.cancel()
+        handwritingContextJob = null
         if (handwriting.candidates.isNotEmpty()) handwriting = handwriting.copy(candidates = emptyList())
     }
 
@@ -748,6 +1019,52 @@ class GInputImeService : LifecycleInputMethodService() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
+    /** 把剪貼簿歷史的一張圖片存成常用圖片；已有的只移到最前，滿了就不加，並提示。 */
+    private fun saveImage(name: String) {
+        lifecycleScope.launch {
+            val result = savedImageStore.addFromClipboard(name)
+            val message = when {
+                result.added > 0 -> getString(R.string.image_saved)
+                result.full > 0 -> getString(R.string.saved_images_full, SavedImages.MAX_IMAGES)
+                else -> getString(R.string.image_not_saved)
+            }
+            Toast.makeText(this@GInputImeService, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 用 Commit Content API 把圖片交給文字框所在的 App，只讓它暫時讀取這一張（ImageProvider）。
+     * 面板只在文字框接受這種圖片時才送來；這裏再查一次，以防文字框剛換了。在背景送出以免對方 App 卡住主執行緒，完成後重啟打字狀態。
+     */
+    private fun writeImage(image: ImageRef) {
+        val connection = currentInputConnection ?: return
+        val info = currentInputEditorInfo ?: return
+        val type = ImageType.fromName(image.name) ?: return
+        if (!ClipImage.accepts(image.name, EditorInfoCompat.getContentMimeTypes(info).toList())) return
+        session?.finish()
+        val content = InputContentInfoCompat(
+            ImageProvider.uri(this, image),
+            ClipDescription(getString(if (type == ImageType.Gif) R.string.clipboard_gif else R.string.clipboard_image), arrayOf(type.mimeType)),
+            null,
+        )
+        writeImageJob?.cancel()
+        writeImageJob = lifecycleScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    InputConnectionCompat.commitContent(
+                        connection,
+                        info,
+                        content,
+                        InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                        null,
+                    )
+                }.getOrDefault(false)
+            }
+            if (!written) Toast.makeText(this@GInputImeService, R.string.clipboard_image_not_accepted, Toast.LENGTH_SHORT).show()
+            if (currentInputConnection === connection) session?.start()
+        }
+    }
+
     /** 載入剪貼簿歷史，開始記錄系統剪貼簿，並補記 GInput 啟動前複製的文字。 */
     private suspend fun startClipboardHistory() {
         val saved = withContext(Dispatchers.IO) {
@@ -761,6 +1078,9 @@ class GInputImeService : LifecycleInputMethodService() {
         }
         // 載入期間關了剪貼簿歷史的話，就不用載入的項目。
         if (settingsStore.settings.value.clipboardHistory) clipboardHistory = saved
+        // 刪去歷史以外的圖片，例如上次寫了一半的檔案。這時還未開始記錄，沒有正在讀入的圖片。
+        val keep = clipboardHistory.imageNames
+        withContext(clipboardImageFiles) { ImageFiles.deleteExcept(applicationContext, ImageSource.Clipboard, keep) }
         clipboardManager = getSystemService(ClipboardManager::class.java)?.also {
             it.addPrimaryClipChangedListener(clipListener)
         }
@@ -780,12 +1100,44 @@ class GInputImeService : LifecycleInputMethodService() {
         val now = System.currentTimeMillis()
         val copiedAt = clip.description.timestamp.takeIf { it > 0 } ?: now
         if (startup && (copiedAt <= clipboardHistory.lastSeen || ClipboardHistory.expired(copiedAt, now, clipboardKeepMillis))) return
-        // 只收文字：圖片、檔案等只有 URI 的內容，text 是 null。
-        val text = if (clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
-        val record = !clip.description.isSensitive() && clipboardAllowedHere()
+        val item = if (clip.itemCount > 0) clip.getItemAt(0) else null
+        val record = item != null && !clip.description.isSensitive() && clipboardAllowedHere()
+        // 圖片：剪貼簿只有連結，而且很快會失效，所以現在就抄一份。類型和大小在讀入時檢查。
+        val uri = item?.uri
+        if (record && uri != null && clip.description.hasMimeType("image/*")) {
+            updateHistory(clipboardHistory.seen(copiedAt))
+            importClipboardImage(uri, copiedAt)
+            return
+        }
+        // 文字；影片、檔案等只有連結的內容，text 是 null，不記。
+        val text = item?.text?.toString()
         updateHistory(
             if (text != null && record) clipboardHistory.add(text, copiedAt) else clipboardHistory.seen(copiedAt),
         )
+    }
+
+    /** 在背景讀入剪貼簿的圖片，存好了才加進剪貼簿歷史；不是收的類型、太大或讀不到就不記。 */
+    private fun importClipboardImage(uri: Uri, copiedAt: Long) {
+        lifecycleScope.launch {
+            val name = withContext(clipboardImageFiles) {
+                ImageFiles.import(contentResolver, uri, ImageSource.Clipboard, applicationContext)
+            } ?: return@launch
+            // 讀入期間關了剪貼簿歷史的話，就不記，並刪掉剛存的檔案。
+            if (settingsStore.settings.value.clipboardHistory) updateHistory(clipboardHistory.addImage(name, copiedAt))
+            if (name !in clipboardHistory.imageNames) deleteClipboardImages(setOf(name))
+        }
+    }
+
+    /** 刪除剪貼簿歷史不再用的圖片檔。 */
+    private fun deleteClipboardImages(names: Set<String>) {
+        if (names.isEmpty()) return
+        lifecycleScope.launch {
+            withContext(clipboardImageFiles) {
+                // 輪到刪除時再看一次：同一張圖片可能剛再複製，又加回歷史。
+                val inUse = clipboardHistory.imageNames
+                names.filter { it !in inUse }.forEach { ImageRef(ImageSource.Clipboard, it).file(applicationContext).delete() }
+            }
+        }
     }
 
     /** 鍵盤正在密碼欄位（包括數字密碼）或要求不學習的欄位（例如無痕模式）時，複製的不記錄。 */
@@ -797,8 +1149,10 @@ class GInputImeService : LifecycleInputMethodService() {
 
     private fun updateHistory(next: ClipboardHistory) {
         if (next != clipboardHistory) {
+            val removed = clipboardHistory.imageNames - next.imageNames
             clipboardHistory = next
             historyWriter.save(next)
+            deleteClipboardImages(removed)
         }
         schedulePurge()
     }
@@ -849,5 +1203,11 @@ class GInputImeService : LifecycleInputMethodService() {
         const val TAG = "GInput"
         const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
         const val MIN_PURGE_DELAY_MILLIS = 1_000L
+
+        /** 跨行程查詢超過這個時間視為對方 App 卡住，略過後續查詢並保留現有狀態。 */
+        const val CURSOR_CONTEXT_STALL_MILLIS = 1_000L
+
+        /** 手寫辨識等待游標前文字的上限：逾時就即刻改用本機記住的文字，不拖慢出字。 */
+        const val HANDWRITING_CONTEXT_TIMEOUT_MILLIS = 150L
     }
 }

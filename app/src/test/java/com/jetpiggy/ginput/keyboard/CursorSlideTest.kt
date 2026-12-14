@@ -50,4 +50,16 @@ class CursorSlideTest {
         slide.pressShift()
         assertFalse(slide.releaseShift())
     }
+
+    @Test
+    fun endingASlideNotifiesTheCaller() {
+        var ends = 0
+        val tracked = CursorSlide(onMove = { _, _ -> }, onStart = {}, onEnd = { ends++ })
+        assertFalse(tracked.sliding)
+        tracked.start()
+        assertTrue(tracked.sliding)
+        tracked.end()
+        assertFalse(tracked.sliding)
+        assertEquals(1, ends)
+    }
 }

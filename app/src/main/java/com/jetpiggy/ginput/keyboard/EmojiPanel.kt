@@ -48,8 +48,11 @@ internal fun EmojiPanel(
     // 未選分類時：有最近使用就先看最近使用；分類資料可能稍後才載入完成。
     var selected by remember { mutableStateOf<String?>(null) }
     val current = selected ?: if (recents.isNotEmpty()) RECENT else categories.firstOrNull()?.id
+    // 「最近使用」停在打開分頁那一刻的次序：連按同一格會得到同一個 Emoji，不會因為剛按的跳到最前而按錯。
+    // 重開面板或轉分頁再回來才用新的次序；資料稍後才載入的話，載入後也更新一次。
+    val shownRecents = remember(current, recents.isEmpty()) { recents }
     val shown = when (current) {
-        RECENT -> recents.map { EmojiItem(it, emptyList()) }
+        RECENT -> shownRecents.map { EmojiItem(it, emptyList()) }
         else -> categories.firstOrNull { it.id == current }?.items.orEmpty()
     }
 
@@ -68,7 +71,11 @@ internal fun EmojiPanel(
                     color = Color.Transparent,
                     pressedColor = colors.pressedKey,
                     description = item.emoji,
-                    onTap = { onKey(KeyAction.CommitEmoji(item.emoji)) },
+                    onTap = {
+                        // 未選過分頁時固定在現在的分頁：第一次用 Emoji 後「最近使用」不再是空的，不要因此跳過去。
+                        if (selected == null) selected = current
+                        onKey(KeyAction.CommitEmoji(item.emoji))
+                    },
                     onLongPress = if (item.variants.isEmpty()) null else ({ onShowVariants(listOf(item.emoji) + item.variants) }),
                     longPressLabel = if (item.variants.isEmpty()) null else skinTones,
                 ) {

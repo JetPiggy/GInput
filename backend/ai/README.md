@@ -7,7 +7,7 @@ Cloudflare Worker 加 D1，處理 GInput 的雲端翻譯和改寫（ADR 0005、0
 - 模型：Workers AI 的 Gemma 4 26B（`@cf/google/gemma-4-26b-a4b-it`），關掉推理。經 AI binding 直接呼叫，不經 AI Gateway。
 - 私隱：不記錄原文和結果，不開 Workers 日誌。D1 只存每日（UTC）的請求數和 neurons 合計（`daily_usage`），沒有原文、IP 或任何識別碼。
 - 上限：
-  - 每部手機每日 50 次由 App 數；Worker 不知道請求來自哪部手機。
+  - 每部手機每日 200 次由 App 數；Worker 不知道請求來自哪部手機。
   - 每個 IP 每分鐘 30 次（Rate Limiting binding，只在 Cloudflare 的記憶體計算）。
   - 全部請求每日合共的 neurons：`wrangler.jsonc` 的 `DAILY_NEURONS`，預設 10,000，即 Workers 免費方案的每日額度。轉付費方案後按預算調高。
 - 回應：

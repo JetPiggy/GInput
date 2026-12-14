@@ -1,4 +1,9 @@
 import java.util.Properties
+import java.util.UUID
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
@@ -34,8 +39,8 @@ android {
         applicationId = "com.jetpiggy.ginput"
         minSdk = 28
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.0.2"
+        versionCode = 24
+        versionName = "1.2.0"
 
         // 當機回報（ADR 0001）：沒有 DSN 就不啟用 Sentry。
         buildConfigField("String", "SENTRY_DSN", localProperty("SENTRY_DSN").asBuildConfigString())
@@ -76,7 +81,8 @@ android {
         release {
             // 沒有 keystore.properties 的話，release 版不簽署，不能安裝。
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -97,6 +103,38 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+    }
+}
+
+/**
+ * 為 release 建置產生 assets/sentry-debug-meta.properties（io.sentry.ProguardUuids）。
+ * Sentry SDK 送出當機或 ANR 報告時會附上這個 UUID，配合上傳的 mapping.txt 就能還原 R8 混淆後的堆疊；
+ * 不引入 Sentry Gradle plugin，避免它自動插樁追蹤程式碼（ADR 0001、0015）。
+ */
+abstract class GenerateSentryDebugMetaTask : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    init {
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun generate() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val uuid = UUID.randomUUID().toString()
+        dir.resolve("sentry-debug-meta.properties")
+            .writeText("io.sentry.ProguardUuids=$uuid\n")
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val taskName = "generate${variant.name.replaceFirstChar(Char::uppercase)}SentryDebugMeta"
+        val task = tasks.register<GenerateSentryDebugMetaTask>(taskName)
+        variant.sources.assets?.addGeneratedSourceDirectory(task, GenerateSentryDebugMetaTask::outputDir)
     }
 }
 

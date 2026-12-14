@@ -40,6 +40,12 @@ enum class UsageEvent(val code: String) {
 
     /** 把剪貼簿歷史的一項存成常用短語。 */
     SavePhrase("savePhrase"),
+
+    /** 寫入一張圖片（剪貼簿歷史或常用圖片）。 */
+    Image("image"),
+
+    /** 把剪貼簿歷史的一張圖片存成常用圖片。 */
+    SaveImage("saveImage"),
     OpenSettings("openSettings"),
 
     /** 雲端翻譯成功一次。 */

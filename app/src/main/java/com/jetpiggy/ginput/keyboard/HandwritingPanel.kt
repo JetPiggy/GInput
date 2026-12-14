@@ -246,7 +246,7 @@ internal fun HandwritingPanel(
         val keys: (KeyAction) -> Unit = { action ->
             when {
                 pad.isEmpty -> onKey(action)
-                action == KeyAction.Delete -> {
+                action == KeyAction.Delete || action == KeyAction.DeleteRepeat -> {
                     pad.clear()
                     onInk(InkStrokes.Empty)
                 }

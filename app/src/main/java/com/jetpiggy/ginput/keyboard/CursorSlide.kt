@@ -26,9 +26,14 @@ internal val SlideStart = 24.dp
 internal class CursorSlide(
     private val onMove: (steps: Int, select: Boolean) -> Unit,
     private val onStart: () -> Unit,
+    private val onEnd: () -> Unit = {},
 ) {
     /** Shift 鍵正被按住；這時在其他鍵上的游標滑動是選取。 */
     var shiftHeld = false
+        private set
+
+    /** 正在游標滑動中；這時新加的手指不當作分體鍵盤的雙指手勢。 */
+    var sliding = false
         private set
 
     /** 按住 Shift 期間，有沒有游標滑動用它來選取。 */
@@ -45,7 +50,19 @@ internal class CursorSlide(
         return shiftUsed
     }
 
-    fun start() = onStart()
+    fun start() {
+        sliding = true
+        onStart()
+    }
+
+    fun end() {
+        sliding = false
+        onEnd()
+    }
+
+    internal fun stopSliding() {
+        sliding = false
+    }
 
     fun move(steps: Int, select: Boolean) {
         if (select && shiftHeld) shiftUsed = true
@@ -71,27 +88,35 @@ internal suspend fun AwaitPointerEventScope.followCursorSlide(
 ) {
     val stepPx = CursorStep.toPx()
     var selecting = select
+    var moved = false
     fun move(steps: Int) {
+        moved = true
         selecting = selecting || slide.shiftHeld
         slide.move(steps, selecting)
         feedback.step(view)
     }
 
-    slide.start()
-    if (firstStep != 0) move(firstStep)
-    var pending = 0f
-    while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: return
-        if (!change.pressed) {
+    try {
+        slide.start()
+        if (firstStep != 0) move(firstStep)
+        var pending = 0f
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: return
+            if (change.isConsumed) return
+            if (!change.pressed) {
+                change.consume()
+                return
+            }
+            pending += change.positionChange().x
             change.consume()
-            return
+            val steps = (pending / stepPx).toInt()
+            if (steps != 0) {
+                move(steps)
+                pending -= steps * stepPx
+            }
         }
-        pending += change.positionChange().x
-        change.consume()
-        val steps = (pending / stepPx).toInt()
-        if (steps != 0) {
-            move(steps)
-            pending -= steps * stepPx
-        }
+    } finally {
+        slide.stopSliding()
+        if (moved) slide.end()
     }
 }

@@ -52,6 +52,13 @@
                 android:resource="@xml/method" />
         </service>
 
+        <!-- 剪貼簿歷史和常用圖片的圖片：按一下時只讓文字框所在的 App 暫時讀取那一張（clipboard/ImageProvider.kt）。 -->
+        <provider
+            android:name=".clipboard.ImageProvider"
+            android:authorities="${applicationId}.images"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Sentry 由 GInputApplication 按設定啟動（CrashReports），不用它自動啟動和量度啟動時間的 provider。 -->
         <provider
             android:name="io.sentry.android.core.SentryInitProvider"
