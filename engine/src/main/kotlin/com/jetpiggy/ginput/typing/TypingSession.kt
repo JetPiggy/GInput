@@ -141,6 +141,22 @@ class TypingSession(
         finishAction(refreshContext = true)
     }
 
+    /** 設定變動（例如切換繁簡輸出）時即時刷新目前候選字與聯想詞。 */
+    fun refreshCandidatesForSettings() {
+        if (finished) return
+        if (composition.isNotEmpty()) {
+            heldSentence = null
+            fixChoices = null
+            refreshCandidates()
+            publish()
+        } else if (associations.isNotEmpty()) {
+            val engine = engine() ?: return
+            val simplified = settings().engine.simplifiedChinese
+            associations = associations.map { engine.convertScript(it, simplified) }.distinct()
+            publish()
+        }
+    }
+
     fun letter(letter: Char) {
         val typed = if (shift.uppercase) letter.uppercaseChar() else letter.lowercaseChar()
         if (shift != ShiftState.Locked) shift = ShiftState.Off
@@ -310,7 +326,7 @@ class TypingSession(
 
     /** 忘記這個記憶字，候選字回到原來的次序。 */
     fun forget(text: String) {
-        engine()?.forget(text)
+        engine()?.forget(text, simplified = settings().engine.simplifiedChinese)
         refreshCandidates()
         publish()
     }
@@ -577,8 +593,9 @@ class TypingSession(
         autoSpace = null
         val engine = engine()
         val picked = kind == WriteKind.Chinese && !sentence && !symbol
-        if (picked && learning && engineSettings.rememberCandidates) engine?.recordPick(text)
-        if (recordPairs) engine?.rememberPairs(before, text)
+        val simplified = engineSettings.simplifiedChinese
+        if (picked && learning && engineSettings.rememberCandidates) engine?.recordPick(text, simplified = simplified)
+        if (recordPairs) engine?.rememberPairs(before, text, simplified = simplified)
         contextBefore = text
         if (rest.isEmpty()) {
             associations = engine?.associations(text, settings().engine).orEmpty()
@@ -664,14 +681,22 @@ class TypingSession(
         }
         val suggest = typed.isNotEmpty() && offerCompletions
         completions = if (suggest) engine?.englishSuggestions(typed).orEmpty() else emptyList()
-        translations = if (suggest && settings().englishChinese) engine?.translations(typed).orEmpty() else emptyList()
+        translations = if (suggest && settings().englishChinese) {
+            engine?.translations(typed, simplified = settings().engine.simplifiedChinese).orEmpty()
+        } else {
+            emptyList()
+        }
     }
 
     /** 游標前的文字以 Emoji 關鍵字結尾的話，相關的 Emoji。 */
     private fun keywordEmojiAfter(written: String): List<String> {
         val keywords = emojiKeywords() ?: return emptyList()
         val before = textBeforeCursor.takeLast(CONTEXT_LENGTH)
-        return keywords.emojiAfter(if (before.endsWith(written)) before else written)
+        val tail = if (before.endsWith(written)) before else written
+        val direct = keywords.emojiAfter(tail)
+        if (direct.isNotEmpty() || !settings().engine.simplifiedChinese) return direct
+        val traditional = engine()?.toTraditional(tail) ?: return direct
+        return if (traditional != tail) keywords.emojiAfter(traditional) else direct
     }
 
     /** 收起寫入之後候選列接着出的東西：聯想、Emoji 關鍵字的 Emoji 和相關符號；也收起改字時可以換上的字。 */

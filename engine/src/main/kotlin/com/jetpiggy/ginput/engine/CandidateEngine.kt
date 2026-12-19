@@ -24,6 +24,7 @@ class CandidateEngine(
     private val memory: CandidateMemory = CandidateMemory(),
     private val pairs: PairMemory = PairMemory(),
     private val canDisplay: (String) -> Boolean = { true },
+    private val converter: ChineseConverter = OpenCcChineseConverter,
 ) {
     private val speller by lazy { JyutpingSpeller(dictionary.jyutpingSyllables()) }
     private val sentenceModel by lazy { SentenceModel(dictionary) }
@@ -57,8 +58,28 @@ class CandidateEngine(
         val (symbols, chinese) = merged.partition { it.symbol }
         val useMemory = settings.rememberCandidates && settings.sharedCodeOrder == SharedCodeOrder.Frequency
         val ordered = if (useMemory) memory.promote(chinese, normalized.length) else chinese
-        if (!settings.continuousTyping) return ordered + symbols
-        return withContinuousTyping(code, normalized, ordered, settings, before, fixes) + symbols
+        val result = if (!settings.continuousTyping) {
+            ordered + symbols
+        } else {
+            val traditionalBefore = if (settings.simplifiedChinese) converter.toTraditional(before) else before
+            val traditionalFixes = if (settings.simplifiedChinese) {
+                fixes.map { it.copy(text = converter.toTraditional(it.text)) }
+            } else {
+                fixes
+            }
+            withContinuousTyping(code, normalized, ordered, settings, traditionalBefore, traditionalFixes) + symbols
+        }
+        if (!settings.simplifiedChinese) return result
+        return result.map { candidate ->
+            if (candidate.symbol) {
+                candidate
+            } else {
+                candidate.copy(
+                    text = converter.toSimplified(candidate.text),
+                    parts = candidate.parts.map { it.copy(text = converter.toSimplified(it.text)) },
+                )
+            }
+        }.distinctBy { it.text }
     }
 
     /**
@@ -129,15 +150,19 @@ class CandidateEngine(
      * 英漢詞典的譯詞（ADR 0012），最多 3 個：組字最少三個字母，而且是英文詞庫的字，或者去掉詞尾後是
      * （例如 ducks 出 duck 的「鴨」）。組字本身是英文詞庫的字就只查它，免得 peter 出了 pet 的譯詞。
      */
-    fun translations(typed: String): List<String> {
+    fun translations(typed: String, simplified: Boolean = false): List<String> {
         val key = typed.lowercase()
         if (key.length < MIN_TRANSLATION_LENGTH || key.any { it !in 'a'..'z' }) return emptyList()
-        if (dictionary.hasEnglishWord(key)) return dictionary.translations(key)
-        return englishStems(key).asSequence()
-            .filter { it.length >= 2 }
-            .map { dictionary.translations(it) }
-            .firstOrNull { it.isNotEmpty() }
-            .orEmpty()
+        val found = if (dictionary.hasEnglishWord(key)) {
+            dictionary.translations(key)
+        } else {
+            englishStems(key).asSequence()
+                .filter { it.length >= 2 }
+                .map { dictionary.translations(it) }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+        }
+        return if (simplified) found.map(converter::toSimplified).distinct() else found
     }
 
     /** 去掉詞尾之後可能的原形，可能的先出：補回 e 的排先（hoped 是 hope 不是 hop，hop 的話是 hopped）。 */
@@ -263,14 +288,27 @@ class CandidateEngine(
         else -> this
     }
 
-    /** 使用者選了這個候選字。 */
-    fun recordPick(text: String) = memory.record(text)
+    /** 使用者選了這個候選字。簡體模式下先還原成繁體再記錄，讓繁簡切換時記憶字一致。 */
+    fun recordPick(text: String, simplified: Boolean = false) =
+        memory.record(if (simplified) converter.toTraditional(text) else text)
 
     /** 忘記這個記憶字，讓它回到原來的位置。 */
-    fun forget(text: String) = memory.forget(text)
+    fun forget(text: String, simplified: Boolean = false) =
+        memory.forget(if (simplified) converter.toTraditional(text) else text)
 
     /** 開了連打時，記下寫入的中文裏前後相連的字（搭配記憶）；before 是寫入前游標前的文字。 */
-    fun rememberPairs(before: String, text: String) = pairs.record(before, text)
+    fun rememberPairs(before: String, text: String, simplified: Boolean = false) =
+        pairs.record(
+            if (simplified) converter.toTraditional(before) else before,
+            if (simplified) converter.toTraditional(text) else text,
+        )
+
+    /** 將文字轉為繁體，供聯想與 Emoji 關鍵字比對用。 */
+    fun toTraditional(text: String): String = converter.toTraditional(text)
+
+    /** 依繁簡模式轉換文字，供切換繁簡時即時刷新已顯示的聯想詞用。 */
+    fun convertScript(text: String, simplified: Boolean): String =
+        if (simplified) converter.toSimplified(text) else converter.toTraditional(text)
 
     /** 忘記全部記憶字和搭配記憶。 */
     fun clearMemory() {
@@ -286,12 +324,16 @@ class CandidateEngine(
     ): List<String> {
         if (previous.isEmpty()) return emptyList()
         val head = String(Character.toChars(previous.codePointBefore(previous.length)))
-        return dictionary.wordsAfter(head)
+        val entries = dictionary.wordsAfter(head).ifEmpty {
+            val traditional = converter.toTraditional(head)
+            if (traditional != head) dictionary.wordsAfter(traditional) else emptyList()
+        }
+        val words = entries
             .filter { settings.colloquialPriority || !it.colloquial }
             .sortedWith(compareByDescending<WordEntry> { it.frequency }.thenBy { it.rest })
             .map { it.rest }
-            .distinct()
-            .take(limit)
+        val result = if (settings.simplifiedChinese) words.map(converter::toSimplified) else words
+        return result.distinct().take(limit)
     }
 
     private fun characterOrder(settings: EngineSettings): Comparator<CharacterEntry> {

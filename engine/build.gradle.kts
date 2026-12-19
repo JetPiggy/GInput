@@ -7,6 +7,8 @@ kotlin {
 }
 
 dependencies {
+    // 離線繁簡轉換（Apache License 2.0，純 JVM，支援香港繁體與簡體詞組轉換）。
+    implementation("com.github.houbb:opencc4j:1.14.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
 }

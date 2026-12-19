@@ -35,4 +35,6 @@ data class EngineSettings(
     val englishSpelling: Boolean = true,
     /** 連打：速成和倉頡可以連續打幾個字的碼，出整句候選；預設關閉。 */
     val continuousTyping: Boolean = false,
+    /** 簡體輸出：把所有候選字、聯想、譯詞和手寫候選字轉為簡體中文；預設關閉。 */
+    val simplifiedChinese: Boolean = false,
 )

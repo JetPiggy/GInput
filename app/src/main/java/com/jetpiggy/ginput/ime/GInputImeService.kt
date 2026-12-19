@@ -68,6 +68,7 @@ import com.jetpiggy.ginput.engine.CandidateEngine
 import com.jetpiggy.ginput.engine.CandidateMemory
 import com.jetpiggy.ginput.engine.EmojiKeywords
 import com.jetpiggy.ginput.engine.LearnedPair
+import com.jetpiggy.ginput.engine.OpenCcChineseConverter
 import com.jetpiggy.ginput.engine.PairMemory
 import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.handwriting.Handwriting
@@ -170,8 +171,11 @@ class GInputImeService : LifecycleInputMethodService() {
 
     /** 工具列有「手寫」（設定，預設開啟）。未同意說明（handwriting.accepted）之前不碰 ML Kit（ADR 0015）。 */
     private var handwritingEnabled by mutableStateOf(false)
+    /** 簡體中文輸出模式：開啟時所有候選字、聯想、譯詞和手寫候選字都轉為簡體中文。 */
+    private var simplifiedChinese by mutableStateOf(false)
     private var handwriting by mutableStateOf(HandwritingState())
     private var handwritingJob: Job? = null
+    private var scriptConvertJob: Job? = null
 
     /** 更新了 GInput 之後，還未按「知道了」的新版簡介；見 WhatsNew。 */
     private var whatsNew by mutableStateOf(false)
@@ -247,6 +251,10 @@ class GInputImeService : LifecycleInputMethodService() {
                 clipboardHistoryEnabled = it.clipboardHistory
                 cloudText = cloudText.copy(noticeAccepted = it.cloudNoticeAccepted)
                 handwritingEnabled = it.handwriting
+                if (simplifiedChinese != it.simplifiedChinese) {
+                    simplifiedChinese = it.simplifiedChinese
+                    session?.refreshCandidatesForSettings()
+                }
                 handwriting = handwriting.copy(accepted = it.handwritingAccepted)
                 // 使用者關了使用統計，就刪掉未送出的次數。
                 if (stats && !it.usageStats) usageStats.clear()
@@ -323,6 +331,9 @@ class GInputImeService : LifecycleInputMethodService() {
                 Log.e(TAG, "無法載入 Emoji", it)
             }
         }
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { OpenCcChineseConverter.warmUp() }
+        }
         lifecycleScope.launch { startClipboardHistory() }
     }
 
@@ -360,6 +371,7 @@ class GInputImeService : LifecycleInputMethodService() {
                         voiceInput = voiceInput,
                         cloudText = cloudText,
                         handwritingEnabled = handwritingEnabled,
+                        simplifiedChinese = simplifiedChinese,
                         handwriting = handwriting,
                         onHandwritingInk = ::recognizeHandwriting,
                         onUsage = ::recordUsage,
@@ -475,6 +487,7 @@ class GInputImeService : LifecycleInputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         cancelTypingQueries()
         cloudSourceJob?.cancel()
+        scriptConvertJob?.cancel()
         writeImageJob?.cancel()
         session?.finish()
         cloudJob?.cancel()
@@ -551,6 +564,7 @@ class GInputImeService : LifecycleInputMethodService() {
                 val gap = action.gapPercent?.let { percent -> SplitGap.nearest(percent.toFloat()) } ?: it.keyboard.splitGapPercent
                 it.copy(keyboard = it.keyboard.copy(splitKeyboard = action.enabled, splitGapPercent = gap))
             }
+            KeyAction.ToggleSimplified -> toggleSimplified()
             else -> session?.let { type(it, action) }
         }
     }
@@ -621,7 +635,8 @@ class GInputImeService : LifecycleInputMethodService() {
             KeyAction.CloseHandwriting,
             KeyAction.DismissWhatsNew,
             is KeyAction.SetKeyboardHeight,
-            is KeyAction.SetSplitKeyboard -> Unit
+            is KeyAction.SetSplitKeyboard,
+            KeyAction.ToggleSimplified -> Unit
         }
     }
 
@@ -815,6 +830,101 @@ class GInputImeService : LifecycleInputMethodService() {
         }
     }
 
+    /**
+     * 切換繁簡中文輸出模式，並即時更新目前候選字／聯想詞；
+     * 若文字框內已有已輸入的中文，同時自動將其轉為目標字體（啟用簡體時繁→簡，關閉時簡→繁）。
+     */
+    private fun toggleSimplified() {
+        val next = !simplifiedChinese
+        simplifiedChinese = next
+        settingsStore.update { it.copy(simplifiedChinese = next) }
+        session?.refreshCandidatesForSettings()
+        convertFieldScriptTo(simplified = next)
+    }
+
+    /**
+     * 把文字框內已打出的文字自動轉為目標字體（簡體或繁體）。
+     * 文字框空白、讀不到或沒有可轉換字元時安靜略過，只保留輸出模式切換。
+     */
+    private fun convertFieldScriptTo(simplified: Boolean) {
+        val connection = currentInputConnection ?: return
+        val selection = hasSelection
+        val activeComposition = keyboardState.composition
+        scriptConvertJob?.cancel()
+        scriptConvertJob = lifecycleScope.launch {
+            if (activeComposition.isNotEmpty()) {
+                val before = withContext(cloudSourceDispatcher) {
+                    readOnlySourceField(connection).textBeforeCursor(SourceText.MAX_LENGTH + 1)
+                }
+                if (before.length > SourceText.MAX_LENGTH) {
+                    Toast.makeText(
+                        this@GInputImeService,
+                        getString(R.string.convert_script_too_long, SourceText.MAX_LENGTH),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@launch
+                }
+                if (!before.endsWith(activeComposition)) return@launch
+                val committedBefore = before.dropLast(activeComposition.length)
+                if (committedBefore.isEmpty()) return@launch
+                val convertedBefore = withContext(Dispatchers.Default) {
+                    if (simplified) {
+                        OpenCcChineseConverter.toSimplified(committedBefore)
+                    } else {
+                        OpenCcChineseConverter.toTraditional(committedBefore)
+                    }
+                }
+                if (convertedBefore == committedBefore) return@launch
+                if (currentInputConnection !== connection || keyboardState.composition != activeComposition) return@launch
+                editor.beginBatchEdit()
+                editor.setComposingText("")
+                editor.finishComposingText()
+                editor.replaceAroundCursor(committedBefore.length, 0, convertedBefore)
+                editor.setComposingText(activeComposition)
+                editor.endBatchEdit()
+                return@launch
+            }
+
+            val read = withContext(cloudSourceDispatcher) {
+                SourceText.read(readOnlySourceField(connection), selection)
+            }
+            when (read) {
+                SourceRead.Empty, SourceRead.Unreadable -> return@launch
+                SourceRead.TooLong -> {
+                    Toast.makeText(
+                        this@GInputImeService,
+                        getString(R.string.convert_script_too_long, SourceText.MAX_LENGTH),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    return@launch
+                }
+                is SourceRead.Found -> Unit
+            }
+            val source = read.source
+            val converted = withContext(Dispatchers.Default) {
+                if (simplified) {
+                    OpenCcChineseConverter.toSimplified(source.trimmed)
+                } else {
+                    OpenCcChineseConverter.toTraditional(source.trimmed)
+                }
+            }
+            if (converted == source.trimmed) return@launch
+            if (currentInputConnection !== connection) return@launch
+            val current = withContext(cloudSourceDispatcher) {
+                source.matchingCurrent(SourceText.read(readOnlySourceField(connection), hasSelection))
+            }
+            if (currentInputConnection === connection && current != null) {
+                val text = source.withResult(converted)
+                if (current.selection) {
+                    editor.replaceSelection(text)
+                } else {
+                    editor.replaceAroundCursor(current.before, current.after, text)
+                }
+                session?.refreshCursorContext()
+            }
+        }
+    }
+
     /** 離開翻譯面板或改寫面板：未完成的處理不再理會，也不保留原文和結果。 */
     private fun closeCloudTool() {
         cloudJob?.cancel()
@@ -970,7 +1080,12 @@ class GInputImeService : LifecycleInputMethodService() {
         handwritingContextJob = query
         handwritingJob = lifecycleScope.launch {
             val before = withTimeoutOrNull(HANDWRITING_CONTEXT_TIMEOUT_MILLIS) { query.await() } ?: fallback
-            val candidates = Handwriting.get(applicationContext).recognize(ink, before)
+            val raw = Handwriting.get(applicationContext).recognize(ink, before)
+            val candidates = if (simplifiedChinese) {
+                withContext(Dispatchers.Default) { raw.map(OpenCcChineseConverter::toSimplified).distinct() }
+            } else {
+                raw
+            }
             handwriting = handwriting.copy(candidates = candidates)
         }
     }

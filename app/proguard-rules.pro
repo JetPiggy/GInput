@@ -3,3 +3,9 @@
 # 未還原前檔名統一顯示為 SourceFile，不會洩漏原始類別名稱。
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# opencc4j（離線繁簡轉換）會透過類別與資源載入字典，避免 R8 混淆導致找不到資源或類別。
+-keep class com.github.houbb.opencc4j.** { *; }
+-keep class com.github.houbb.heaven.** { *; }
+-keep class com.github.houbb.nlp.** { *; }
+-dontwarn com.github.houbb.**

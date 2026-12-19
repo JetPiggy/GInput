@@ -106,6 +106,8 @@
     <string name="clear_memory_done">已清除全部記憶</string>
 
     <string name="section_typing">打字</string>
+    <string name="simplified_chinese">簡體中文輸出</string>
+    <string name="simplified_chinese_summary">將所有候選字、聯想、英漢譯詞和手寫候選字轉為簡體中文</string>
     <string name="colloquial_priority">口語優先</string>
     <string name="colloquial_priority_summary">重碼時粵語口語字（例如嘅、咗）排前，聯想加入口語詞</string>
     <string name="space_mode">空白鍵模式</string>
@@ -270,6 +272,7 @@
     <string name="license_usage_cldr">Emoji 關鍵字</string>
     <string name="license_usage_material_symbols">鍵盤按鍵、候選列、工具列和面板的圖示</string>
     <string name="license_usage_androidx">介面和系統功能，連同它們用到的 Guava ListenableFuture</string>
+    <string name="license_usage_opencc4j">離線繁體與簡體中文轉換</string>
     <string name="license_usage_sentry">當機回報</string>
     <string name="license_usage_epitaph">Sentry 用來讀取原生當機記錄的程式庫（GInput 沒有開啟這個功能）</string>
     <string name="license_usage_kotlin">程式語言和背景工作，連同 JetBrains Annotations</string>
@@ -292,6 +295,11 @@
     <string name="toolbar_settings_badge">設定，有新版本或公告</string>
     <string name="toolbar_voice_input">語音輸入</string>
     <string name="toolbar_adjust_height">調整鍵盤高度</string>
+    <string name="toolbar_script_traditional">繁</string>
+    <string name="toolbar_script_simplified">简</string>
+    <string name="toolbar_script_mode_traditional">繁體輸出（按一下轉為簡體並轉換已打出的文字）</string>
+    <string name="toolbar_script_mode_simplified">簡體輸出（按一下轉為繁體並轉換已打出的文字）</string>
+    <string name="convert_script_too_long">文字太長，最多 %1$,d 字，請選取部分文字再轉換</string>
 
     <!-- 調整高度模式：長按工具列的「設定」 -->
     <string name="adjust_height_reset">還原</string>
