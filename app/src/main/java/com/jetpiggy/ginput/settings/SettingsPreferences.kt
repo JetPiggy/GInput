@@ -22,6 +22,7 @@ internal object SettingsPreferences {
     /** 1.0.1 之前未發佈的 "handwriting" 是「打開並同意」，意思不同，所以用新的鍵。 */
     private const val HANDWRITING = "handwriting_tool"
     private const val HANDWRITING_ACCEPTED = "handwriting_accepted"
+    private const val SIMPLIFIED_CHINESE = "simplified_chinese"
     private const val COLLOQUIAL_PRIORITY = "colloquial_priority"
     private const val SPACE_MODE = "space_mode"
     private const val SPACE_SPLIT_ORDER = "space_split_order"
@@ -151,6 +152,7 @@ internal object SettingsPreferences {
             continuousTyping = flag(CONTINUOUS_TYPING, defaults.continuousTyping),
             handwriting = flag(HANDWRITING, defaults.handwriting),
             handwritingAccepted = flag(HANDWRITING_ACCEPTED, defaults.handwritingAccepted),
+            simplifiedChinese = flag(SIMPLIFIED_CHINESE, defaults.simplifiedChinese),
             colloquialPriority = flag(COLLOQUIAL_PRIORITY, defaults.colloquialPriority),
             spaceMode = choice(SPACE_MODE, SpaceModeCodes, defaults.spaceMode),
             splitSpaceOrder = choice(SPACE_SPLIT_ORDER, SplitOrderCodes, defaults.splitSpaceOrder),
@@ -224,6 +226,7 @@ internal object SettingsPreferences {
         CONTINUOUS_TYPING to settings.continuousTyping,
         HANDWRITING to settings.handwriting,
         HANDWRITING_ACCEPTED to settings.handwritingAccepted,
+        SIMPLIFIED_CHINESE to settings.simplifiedChinese,
         COLLOQUIAL_PRIORITY to settings.colloquialPriority,
         SPACE_MODE to SpaceModeCodes.getValue(settings.spaceMode),
         SPACE_SPLIT_ORDER to SplitOrderCodes.getValue(settings.splitSpaceOrder),

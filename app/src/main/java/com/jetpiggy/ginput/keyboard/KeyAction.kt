@@ -148,4 +148,7 @@ sealed interface KeyAction {
 
     /** 開關分體鍵盤或調整中縫闊度的百分比（gapPercent 為 null 時沿用已存的闊度）。 */
     data class SetSplitKeyboard(val enabled: Boolean, val gapPercent: Int? = null) : KeyAction
+
+    /** 數字行上方的「繁／简」鍵：切換候選字、聯想、譯詞和手寫的簡體中文輸出模式，並自動把文字框內已打出的中文互轉為目標字體。 */
+    data object ToggleSimplified : KeyAction
 }

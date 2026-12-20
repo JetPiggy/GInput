@@ -100,6 +100,13 @@ internal val Licenses = listOf(
         notice = "licenses/apache-2.0.txt",
     ),
     LicenseEntry(
+        "opencc4j",
+        APACHE_2,
+        R.string.license_usage_opencc4j,
+        "https://github.com/houbb/opencc4j",
+        notice = "licenses/apache-2.0.txt",
+    ),
+    LicenseEntry(
         "Sentry Java SDK",
         "MIT",
         R.string.license_usage_sentry,

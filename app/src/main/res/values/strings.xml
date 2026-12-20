@@ -107,6 +107,8 @@
     <string name="clear_memory_done">Remembered characters cleared</string>
 
     <string name="section_typing">Typing</string>
+    <string name="simplified_chinese">Simplified Chinese output</string>
+    <string name="simplified_chinese_summary">Converts all candidates, associations, dictionary translations and handwriting results to Simplified Chinese</string>
     <string name="colloquial_priority">Colloquial Cantonese first</string>
     <string name="colloquial_priority_summary">Puts characters such as 嘅 and 咗 first and suggests colloquial words</string>
     <string name="space_mode">Space bar</string>
@@ -272,6 +274,7 @@
     <string name="license_usage_cldr">Emoji keywords</string>
     <string name="license_usage_material_symbols">Icons on the keys, candidate bar, toolbar and panels</string>
     <string name="license_usage_androidx">User interface and system features, including Guava ListenableFuture</string>
+    <string name="license_usage_opencc4j">Offline Traditional and Simplified Chinese conversion</string>
     <string name="license_usage_sentry">Crash reports</string>
     <string name="license_usage_epitaph">Used by Sentry to read native crash records (turned off in GInput)</string>
     <string name="license_usage_kotlin">Programming language and background work, including JetBrains Annotations</string>
@@ -294,6 +297,11 @@
     <string name="toolbar_settings_badge">Settings, new version or notice</string>
     <string name="toolbar_voice_input">Voice input</string>
     <string name="toolbar_adjust_height">Adjust keyboard height</string>
+    <string name="toolbar_script_traditional">繁</string>
+    <string name="toolbar_script_simplified">简</string>
+    <string name="toolbar_script_mode_traditional">Traditional output (tap to switch to Simplified and convert typed text)</string>
+    <string name="toolbar_script_mode_simplified">Simplified output (tap to switch to Traditional and convert typed text)</string>
+    <string name="convert_script_too_long">Text is too long (max %1$,d characters). Select part of it to convert.</string>
 
     <!-- 調整高度模式：長按工具列的「設定」 -->
     <string name="adjust_height_reset">Reset</string>

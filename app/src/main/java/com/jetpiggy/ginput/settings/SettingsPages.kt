@@ -319,6 +319,12 @@ internal fun TypingPage(settings: UserSettings, onChange: ((UserSettings) -> Use
     val view = LocalView.current
     SubPage(stringResource(R.string.section_typing), onBack, tryField = true) {
         SwitchRow(
+            title = stringResource(R.string.simplified_chinese),
+            summary = stringResource(R.string.simplified_chinese_summary),
+            checked = settings.simplifiedChinese,
+            onCheckedChange = { value -> onChange { it.copy(simplifiedChinese = value) } },
+        )
+        SwitchRow(
             title = stringResource(R.string.colloquial_priority),
             summary = stringResource(R.string.colloquial_priority_summary),
             checked = settings.colloquialPriority,

@@ -234,6 +234,8 @@ data class UserSettings(
     val handwriting: Boolean = true,
     /** 已經同意手寫第一次使用時的說明（ML Kit 會傳送診斷資料，ADR 0015）；關掉手寫就要再同意。 */
     val handwritingAccepted: Boolean = false,
+    /** 簡體輸出：候選字、聯想、譯詞和手寫候選字轉為簡體中文；預設關閉。 */
+    val simplifiedChinese: Boolean = false,
     val colloquialPriority: Boolean = true,
     val spaceMode: SpaceMode = SpaceMode.WriteEnglish,
     /** 分邊次序；只在空白鍵模式是分邊時用到，轉去其他模式也記住。 */
@@ -274,6 +276,7 @@ data class UserSettings(
             looseSpelling = looseSpelling,
             englishSpelling = englishSpelling,
             continuousTyping = continuousTyping,
+            simplifiedChinese = simplifiedChinese,
         ),
         spaceMode = spaceMode,
         smartSpaceRemoval = smartSpaceRemoval,

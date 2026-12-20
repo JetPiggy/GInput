@@ -81,6 +81,8 @@ fun KeyboardScreen(
     cloudText: CloudTextState = CloudTextState(),
     /** 設定打開了手寫：工具列有「手寫」。 */
     handwritingEnabled: Boolean = false,
+    /** 簡體中文輸出模式是否已開啟。 */
+    simplifiedChinese: Boolean = false,
     /** 手寫模型的狀態和手寫的候選字。 */
     handwriting: HandwritingState = HandwritingState(),
     /** 手寫板的筆跡改變了，交去辨識。 */
@@ -120,7 +122,7 @@ fun KeyboardScreen(
     ) {
         KeyboardContent(
             state, settings, field, emojiCategories, recentEmoji, clipboard, onKey, navigationBar, voiceInput, cloudText,
-            handwritingEnabled, handwriting, onHandwritingInk, onUsage, whatsNew, settingsBadge, layout,
+            handwritingEnabled, simplifiedChinese, handwriting, onHandwritingInk, onUsage, whatsNew, settingsBadge, layout,
             isLandscape = landscape,
             canSwitchInputMethod = canSwitchInputMethod,
             adjustment = adjustment,
@@ -157,6 +159,7 @@ private fun KeyboardContent(
     voiceInput: VoiceInputKey,
     cloudText: CloudTextState,
     handwritingEnabled: Boolean,
+    simplifiedChinese: Boolean,
     handwriting: HandwritingState,
     onHandwritingInk: (InkStrokes) -> Unit,
     onUsage: (UsageEvent) -> Unit,
@@ -347,6 +350,8 @@ private fun KeyboardContent(
                             settingsBadge = settingsBadge,
                             cloudTools = field != FieldKind.Password,
                             handwritingTool = handwritingEnabled && field != FieldKind.Password,
+                            chineseTools = field.allowsChinese,
+                            simplifiedChinese = simplifiedChinese,
                             handwritingCandidates = if (inHandwriting) handwriting.candidates else emptyList(),
                             radicals = settings.radicals,
                             colors = colors,

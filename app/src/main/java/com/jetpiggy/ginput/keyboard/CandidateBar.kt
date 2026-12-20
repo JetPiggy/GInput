@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -127,6 +128,10 @@ internal fun CandidateBar(
     cloudTools: Boolean,
     /** 工具列有沒有「手寫」：設定打開了手寫，而且不是密碼欄位。 */
     handwritingTool: Boolean,
+    /** 工具列有沒有繁簡切換與繁簡轉換：可以打中文的欄位才有。 */
+    chineseTools: Boolean,
+    /** 簡體中文輸出模式是否已開啟。 */
+    simplifiedChinese: Boolean,
     /** 手寫板上筆跡的候選字；第一個加底色，是自動寫入的那個。 */
     handwritingCandidates: List<String>,
     /** 打開候選字格時，組字後面顯示倉頡字根；只啟用粵拼時不顯示。 */
@@ -248,7 +253,13 @@ internal fun CandidateBar(
                         }
                     }
                 }
-                toolsOpen -> Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                toolsOpen -> {
+                    if (chineseTools) {
+                        ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
+                        BarDivider(colors)
+                    }
+                    Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                }
                 state.composition.isNotEmpty() && gridOpen -> {
                     val radicalText = if (radicals) "  " + state.composition.map(::cangjieRadical).joinToString("") else ""
                     Text(
@@ -281,6 +292,10 @@ internal fun CandidateBar(
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
                 }
                 state.composition.isNotEmpty() -> {
+                    if (chineseTools) {
+                        ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
+                        BarDivider(colors)
+                    }
                     val forgetLabel = stringResource(R.string.forget_button)
                     val fixLabel = stringResource(R.string.fix_character)
                     ItemsRow(resetKey = state.composition) {
@@ -351,6 +366,10 @@ internal fun CandidateBar(
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
                 }
                 state.associations.isNotEmpty() || state.keywordEmoji.isNotEmpty() -> {
+                    if (chineseTools) {
+                        ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
+                        BarDivider(colors)
+                    }
                     ItemsRow(resetKey = state.associations) {
                         items(state.associations) { text ->
                             BarItem(text, colors) { onKey(KeyAction.PickAssociation(text)) }
@@ -367,6 +386,10 @@ internal fun CandidateBar(
                 }
                 digits -> BarDigits(colors, splitGapPercent, onKey)
                 else -> {
+                    if (chineseTools) {
+                        ScriptModeButton(simplifiedChinese, colors) { onKey(KeyAction.ToggleSimplified) }
+                        BarDivider(colors)
+                    }
                     Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
                     // 語音輸入在最右邊，和 ✕ ▼ 一樣只有圖示，不擠走其他按鈕的文字；手機橫向版面在右側欄。
                     if (voiceInBar && voiceInput != VoiceInputKey.Hidden) {
@@ -618,6 +641,39 @@ private fun RowScope.Toolbar(
                 ToolbarButton(item, showLabels, colors, weight = if (showLabels) needed[index].value else 1f)
             }
         }
+    }
+}
+
+/**
+ * 數字行上方的單一繁簡轉換鍵（繁／简）：
+ * 開啟簡體模式時以強調色標示，切換時同時把已輸入的中文自動互轉為目標字體，後續候選字與聯想詞亦跟隨切換。
+ */
+@Composable
+private fun ScriptModeButton(
+    simplifiedChinese: Boolean,
+    colors: KeyboardColors,
+    onTap: () -> Unit,
+) {
+    val label = stringResource(if (simplifiedChinese) R.string.toolbar_script_simplified else R.string.toolbar_script_traditional)
+    val description = stringResource(if (simplifiedChinese) R.string.toolbar_script_mode_simplified else R.string.toolbar_script_mode_traditional)
+    PressableBox(
+        modifier = Modifier
+            .width(36.dp)
+            .fillMaxHeight()
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        color = if (simplifiedChinese) colors.accentSoft else Color.Transparent,
+        pressedColor = colors.pressedKey,
+        description = description,
+        onTap = onTap,
+    ) {
+        Text(
+            text = label,
+            color = if (simplifiedChinese) colors.onAccentSoft else colors.secondaryLabel,
+            fontSize = 14.sp,
+            fontWeight = if (simplifiedChinese) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
