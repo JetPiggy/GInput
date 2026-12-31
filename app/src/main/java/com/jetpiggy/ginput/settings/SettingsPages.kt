@@ -3,9 +3,15 @@ package com.jetpiggy.ginput.settings
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -31,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -63,6 +70,7 @@ import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.engine.SharedCodeOrder
 import com.jetpiggy.ginput.handwriting.Handwriting
 import com.jetpiggy.ginput.handwriting.HandwritingModelStatus
+import com.jetpiggy.ginput.keyboard.CustomBackgroundStore
 import com.jetpiggy.ginput.keyboard.KeyHaptic
 import com.jetpiggy.ginput.keyboard.KeyHaptics
 import com.jetpiggy.ginput.typing.SpaceMode
@@ -120,85 +128,128 @@ private fun SubPage(
     }
 }
 
-/** 輸入方案：啟用和排序、倉頡版本、寬鬆拼法、英式拼法、連打、手寫、重碼次序、記憶字。 */
+/** 輸入方案：按輸入方案與次序、速成和倉頡、粵拼、手寫與記憶四組分卡顯示；不適用的項目灰掉並說明原因。 */
 @Composable
 internal fun SchemesPage(settings: UserSettings, onChange: ((UserSettings) -> UserSettings) -> Unit, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
-    SubPage(stringResource(R.string.section_schemes), onBack, tryField = true, snackbar = snackbar) {
-        settings.schemeOrder.forEachIndexed { index, scheme ->
-            val enabled = scheme in settings.enabledSchemes
-            SchemeRow(
-                name = schemeName(scheme),
-                summary = schemeSummary(scheme),
-                enabled = enabled,
-                // 至少要啟用一個輸入方案。
-                canToggle = !enabled || settings.enabledSchemes.size > 1,
-                canMoveUp = index > 0,
-                canMoveDown = index < settings.schemeOrder.lastIndex,
-                onToggle = { on -> onChange { it.withSchemeEnabled(scheme, on) } },
-                onMove = { offset -> onChange { it.withSchemeMoved(scheme, offset) } },
-            )
+    val scope = rememberCoroutineScope()
+    val sectionTitle = stringResource(R.string.section_schemes)
+    val resetDone = stringResource(R.string.reset_done)
+    val cangjieOrQuick = settings.enabledSchemes.any { it != Scheme.Jyutping }
+    val jyutping = Scheme.Jyutping in settings.enabledSchemes
+    val needQuickOrCangjie = stringResource(R.string.requires_quick_or_cangjie)
+    val needJyutping = stringResource(R.string.requires_jyutping)
+    val needLoose = stringResource(R.string.requires_loose_spelling)
+    SubPage(sectionTitle, onBack, tryField = true, snackbar = snackbar) {
+        SectionTitle(stringResource(R.string.section_schemes_enabled), topPadding = 12.dp)
+        SettingsGroup {
+            settings.schemeOrder.forEachIndexed { index, scheme ->
+                if (index > 0) GroupDivider()
+                val enabled = scheme in settings.enabledSchemes
+                SchemeRow(
+                    name = schemeName(scheme),
+                    summary = schemeSummary(scheme),
+                    enabled = enabled,
+                    // 至少要啟用一個輸入方案。
+                    canToggle = !enabled || settings.enabledSchemes.size > 1,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < settings.schemeOrder.lastIndex,
+                    onToggle = { on -> onChange { it.withSchemeEnabled(scheme, on) } },
+                    onMove = { offset -> onChange { it.withSchemeMoved(scheme, offset) } },
+                )
+            }
         }
         Text(
             text = stringResource(R.string.scheme_order_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
         )
-        ChoiceRow(
-            title = stringResource(R.string.cangjie_generation),
-            options = listOf(
-                CangjieGeneration.entries.toSet() to stringResource(R.string.generation_both),
-                setOf(CangjieGeneration.Third) to stringResource(R.string.generation_third),
-                setOf(CangjieGeneration.Fifth) to stringResource(R.string.generation_fifth),
-            ),
-            selected = settings.cangjieGenerations,
-            onSelect = { value -> onChange { it.copy(cangjieGenerations = value) } },
-        )
-        // 粵拼的設定一直顯示；沒有啟用粵拼時灰掉，不能開關。英式拼法屬於寬鬆拼法，寬鬆拼法關了也灰掉。
-        val jyutping = Scheme.Jyutping in settings.enabledSchemes
-        SwitchRow(
-            title = stringResource(R.string.loose_spelling),
-            summary = stringResource(R.string.loose_spelling_summary),
-            checked = settings.looseSpelling,
-            enabled = jyutping,
-            onCheckedChange = { value -> onChange { it.copy(looseSpelling = value) } },
-        )
-        SwitchRow(
-            title = stringResource(R.string.english_spelling),
-            summary = stringResource(R.string.english_spelling_summary),
-            checked = settings.englishSpelling,
-            enabled = jyutping && settings.looseSpelling,
-            onCheckedChange = { value -> onChange { it.copy(englishSpelling = value) } },
-        )
-        if (settings.enabledSchemes.any { it != Scheme.Jyutping }) {
+
+        SectionTitle(stringResource(R.string.section_schemes_cangjie_quick))
+        SettingsGroup {
+            ChoiceRow(
+                title = stringResource(R.string.cangjie_generation),
+                options = listOf(
+                    CangjieGeneration.entries.toSet() to stringResource(R.string.generation_both),
+                    setOf(CangjieGeneration.Third) to stringResource(R.string.generation_third),
+                    setOf(CangjieGeneration.Fifth) to stringResource(R.string.generation_fifth),
+                ),
+                selected = settings.cangjieGenerations,
+                enabled = cangjieOrQuick,
+                disabledSummary = needQuickOrCangjie,
+                onSelect = { value -> onChange { it.copy(cangjieGenerations = value) } },
+            )
+            GroupDivider()
             SwitchRow(
                 title = stringResource(R.string.continuous_typing),
                 summary = stringResource(R.string.continuous_typing_summary),
                 checked = settings.continuousTyping,
+                enabled = cangjieOrQuick,
+                disabledSummary = needQuickOrCangjie,
                 onCheckedChange = { value -> onChange { it.copy(continuousTyping = value) } },
             )
+            GroupDivider()
+            ChoiceRow(
+                title = stringResource(R.string.shared_code_order),
+                options = listOf(
+                    SharedCodeOrder.Frequency to stringResource(R.string.order_frequency),
+                    SharedCodeOrder.Windows to stringResource(R.string.order_windows),
+                ),
+                selected = settings.sharedCodeOrder,
+                enabled = cangjieOrQuick,
+                disabledSummary = needQuickOrCangjie,
+                onSelect = { value -> onChange { it.copy(sharedCodeOrder = value) } },
+            )
         }
-        // 關掉手寫就要再同意說明（ADR 0015）。
-        HandwritingRow(settings.handwriting, settings.handwritingAccepted) { on ->
-            onChange { it.copy(handwriting = on, handwritingAccepted = on && it.handwritingAccepted) }
+
+        SectionTitle(stringResource(R.string.section_schemes_jyutping))
+        SettingsGroup {
+            SwitchRow(
+                title = stringResource(R.string.loose_spelling),
+                summary = stringResource(R.string.loose_spelling_summary),
+                checked = settings.looseSpelling,
+                enabled = jyutping,
+                disabledSummary = needJyutping,
+                onCheckedChange = { value -> onChange { it.copy(looseSpelling = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.english_spelling),
+                summary = stringResource(R.string.english_spelling_summary),
+                checked = settings.englishSpelling,
+                enabled = jyutping && settings.looseSpelling,
+                disabledSummary = if (!jyutping) needJyutping else needLoose,
+                onCheckedChange = { value -> onChange { it.copy(englishSpelling = value) } },
+            )
         }
-        ChoiceRow(
-            title = stringResource(R.string.shared_code_order),
-            options = listOf(
-                SharedCodeOrder.Frequency to stringResource(R.string.order_frequency),
-                SharedCodeOrder.Windows to stringResource(R.string.order_windows),
-            ),
-            selected = settings.sharedCodeOrder,
-            onSelect = { value -> onChange { it.copy(sharedCodeOrder = value) } },
+
+        SectionTitle(stringResource(R.string.section_schemes_handwriting_memory))
+        SettingsGroup {
+            // 關掉手寫就要再同意說明（ADR 0015）。
+            HandwritingRow(settings.handwriting, settings.handwritingAccepted) { on ->
+                onChange { it.copy(handwriting = on, handwritingAccepted = on && it.handwritingAccepted) }
+            }
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.remember_candidates),
+                summary = stringResource(R.string.remember_candidates_summary),
+                checked = settings.rememberCandidates,
+                onCheckedChange = { value -> onChange { it.copy(rememberCandidates = value) } },
+            )
+            GroupDivider()
+            ClearMemoryRow(snackbar)
+        }
+
+        ResetDefaultsButton(
+            label = stringResource(R.string.reset_page_defaults),
+            confirmTitle = stringResource(R.string.reset_page_confirm_title, sectionTitle),
+            confirmBody = stringResource(R.string.reset_page_confirm_body),
+            onReset = {
+                onChange { it.resetSchemes() }
+                scope.launch { snackbar.showSnackbar(resetDone) }
+            },
         )
-        SwitchRow(
-            title = stringResource(R.string.remember_candidates),
-            summary = stringResource(R.string.remember_candidates_summary),
-            checked = settings.rememberCandidates,
-            onCheckedChange = { value -> onChange { it.copy(rememberCandidates = value) } },
-        )
-        ClearMemoryRow(snackbar)
     }
 }
 
@@ -262,6 +313,7 @@ private fun HandwritingRow(enabled: Boolean, accepted: Boolean, onEnabledChange:
         },
     )
     if (!enabled) return
+    GroupDivider()
     val model = stringResource(R.string.handwriting_model)
     when {
         !accepted -> ActionRow(model, stringResource(R.string.handwriting_status_not_accepted))
@@ -312,143 +364,291 @@ private fun ClearMemoryRow(snackbar: SnackbarHostState) {
     )
 }
 
-/** 打字：口語優先、空白鍵模式（分邊時多一行分邊次序）、智能刪空格、自動大寫、Emoji 關鍵字；下面是手感（按鍵放大預覽、按鍵震動、按鍵音）。 */
+/** 打字：口語優先、空白鍵模式（分邊時多一行分邊次序）、智能刪空格、自動大寫、Emoji 關鍵字、英漢詞典；下面是手感。 */
 @Composable
 internal fun TypingPage(settings: UserSettings, onChange: ((UserSettings) -> UserSettings) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
-    SubPage(stringResource(R.string.section_typing), onBack, tryField = true) {
-        SwitchRow(
-            title = stringResource(R.string.colloquial_priority),
-            summary = stringResource(R.string.colloquial_priority_summary),
-            checked = settings.colloquialPriority,
-            onCheckedChange = { value -> onChange { it.copy(colloquialPriority = value) } },
-        )
-        ChoiceRow(
-            title = stringResource(R.string.space_mode),
-            options = listOf(
-                SpaceMode.WriteEnglish to stringResource(R.string.space_english),
-                SpaceMode.SelectChinese to stringResource(R.string.space_chinese),
-                SpaceMode.Split to stringResource(R.string.space_split),
-            ),
-            selected = settings.spaceMode,
-            onSelect = { value -> onChange { it.copy(spaceMode = value) } },
-        )
-        if (settings.spaceMode == SpaceMode.Split) {
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val sectionTitle = stringResource(R.string.section_typing)
+    val resetDone = stringResource(R.string.reset_done)
+    val spaceOptions = listOf(
+        SpaceMode.WriteEnglish to stringResource(R.string.space_english),
+        SpaceMode.SelectChinese to stringResource(R.string.space_chinese),
+        SpaceMode.Split to stringResource(R.string.space_split),
+    )
+    val spaceDescriptions = mapOf(
+        SpaceMode.WriteEnglish to stringResource(R.string.space_english_desc),
+        SpaceMode.SelectChinese to stringResource(R.string.space_chinese_desc),
+        SpaceMode.Split to stringResource(R.string.space_split_desc),
+    )
+    val currentSpaceLabel = spaceOptions.first { it.first == settings.spaceMode }.second
+    SubPage(sectionTitle, onBack, tryField = true, snackbar = snackbar) {
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup {
+            SwitchRow(
+                title = stringResource(R.string.colloquial_priority),
+                summary = stringResource(R.string.colloquial_priority_summary),
+                checked = settings.colloquialPriority,
+                onCheckedChange = { value -> onChange { it.copy(colloquialPriority = value) } },
+            )
+            GroupDivider()
             ChoiceRow(
-                title = stringResource(R.string.space_split_order),
-                options = listOf(
-                    SplitSpaceOrder.ChineseLeft to stringResource(R.string.split_chinese_left),
-                    SplitSpaceOrder.EnglishLeft to stringResource(R.string.split_english_left),
-                ),
-                selected = settings.splitSpaceOrder,
-                onSelect = { value -> onChange { it.copy(splitSpaceOrder = value) } },
+                title = stringResource(R.string.space_mode),
+                options = spaceOptions,
+                selected = settings.spaceMode,
+                summary = stringResource(R.string.space_mode_row_summary, currentSpaceLabel),
+                optionDescriptions = spaceDescriptions,
+                optionPreview = { SpaceModeGraphic(it) },
+                onSelect = { value -> onChange { it.copy(spaceMode = value) } },
+            )
+            if (settings.spaceMode == SpaceMode.Split) {
+                GroupDivider()
+                ChoiceRow(
+                    title = stringResource(R.string.space_split_order),
+                    options = listOf(
+                        SplitSpaceOrder.ChineseLeft to stringResource(R.string.split_chinese_left),
+                        SplitSpaceOrder.EnglishLeft to stringResource(R.string.split_english_left),
+                    ),
+                    selected = settings.splitSpaceOrder,
+                    onSelect = { value -> onChange { it.copy(splitSpaceOrder = value) } },
+                )
+            }
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.smart_space_removal),
+                summary = stringResource(R.string.smart_space_removal_summary),
+                checked = settings.smartSpaceRemoval,
+                onCheckedChange = { value -> onChange { it.copy(smartSpaceRemoval = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.auto_capitalize),
+                summary = stringResource(R.string.auto_capitalize_summary),
+                checked = settings.autoCapitalize,
+                onCheckedChange = { value -> onChange { it.copy(autoCapitalize = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.emoji_keywords),
+                summary = stringResource(R.string.emoji_keywords_summary),
+                checked = settings.emojiKeywords,
+                onCheckedChange = { value -> onChange { it.copy(emojiKeywords = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.english_chinese),
+                summary = stringResource(R.string.english_chinese_summary),
+                checked = settings.englishChinese,
+                onCheckedChange = { value -> onChange { it.copy(englishChinese = value) } },
             )
         }
-        SwitchRow(
-            title = stringResource(R.string.smart_space_removal),
-            summary = stringResource(R.string.smart_space_removal_summary),
-            checked = settings.smartSpaceRemoval,
-            onCheckedChange = { value -> onChange { it.copy(smartSpaceRemoval = value) } },
-        )
-        SwitchRow(
-            title = stringResource(R.string.auto_capitalize),
-            summary = stringResource(R.string.auto_capitalize_summary),
-            checked = settings.autoCapitalize,
-            onCheckedChange = { value -> onChange { it.copy(autoCapitalize = value) } },
-        )
-        SwitchRow(
-            title = stringResource(R.string.emoji_keywords),
-            summary = stringResource(R.string.emoji_keywords_summary),
-            checked = settings.emojiKeywords,
-            onCheckedChange = { value -> onChange { it.copy(emojiKeywords = value) } },
-        )
-        SwitchRow(
-            title = stringResource(R.string.english_chinese),
-            summary = stringResource(R.string.english_chinese_summary),
-            checked = settings.englishChinese,
-            onCheckedChange = { value -> onChange { it.copy(englishChinese = value) } },
-        )
         SectionTitle(stringResource(R.string.section_feel))
-        SwitchRow(
-            title = stringResource(R.string.key_preview),
-            summary = stringResource(R.string.key_preview_summary),
-            checked = settings.keyboard.keyPreview,
-            onCheckedChange = { value -> onChange { it.copy(keyboard = it.keyboard.copy(keyPreview = value)) } },
-        )
-        ChoiceRow(
-            title = stringResource(R.string.key_vibration),
-            options = KeyVibration.entries.map { it to stringResource(it.label) },
-            selected = settings.keyboard.vibration,
-            onSelect = { value ->
-                onChange { it.copy(keyboard = it.keyboard.copy(vibration = value)) }
-                // 即時震一下，讓使用者感受揀了的強弱。
-                KeyHaptics.create(context, value).perform(view, KeyHaptic.Press)
+        SettingsGroup {
+            SwitchRow(
+                title = stringResource(R.string.key_preview),
+                summary = stringResource(R.string.key_preview_summary),
+                checked = settings.keyboard.keyPreview,
+                onCheckedChange = { value -> onChange { it.copy(keyboard = it.keyboard.copy(keyPreview = value)) } },
+            )
+            GroupDivider()
+            ChoiceRow(
+                title = stringResource(R.string.key_vibration),
+                options = KeyVibration.entries.map { it to stringResource(it.label) },
+                selected = settings.keyboard.vibration,
+                onSelect = { value ->
+                    onChange { it.copy(keyboard = it.keyboard.copy(vibration = value)) }
+                    // 即時震一下，讓使用者感受揀了的強弱。
+                    KeyHaptics.create(context, value).perform(view, KeyHaptic.Press)
+                },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.key_sound),
+                summary = stringResource(R.string.key_sound_summary),
+                checked = settings.keyboard.keySound,
+                onCheckedChange = { value -> onChange { it.copy(keyboard = it.keyboard.copy(keySound = value)) } },
+            )
+        }
+        ResetDefaultsButton(
+            label = stringResource(R.string.reset_page_defaults),
+            confirmTitle = stringResource(R.string.reset_page_confirm_title, sectionTitle),
+            confirmBody = stringResource(R.string.reset_page_confirm_body),
+            onReset = {
+                onChange { it.resetTyping() }
+                scope.launch { snackbar.showSnackbar(resetDone) }
             },
-        )
-        SwitchRow(
-            title = stringResource(R.string.key_sound),
-            summary = stringResource(R.string.key_sound_summary),
-            checked = settings.keyboard.keySound,
-            onCheckedChange = { value -> onChange { it.copy(keyboard = it.keyboard.copy(keySound = value)) } },
         )
     }
 }
 
 /**
- * 鍵盤外觀：鍵盤預覽、主題（按一下打開主題頁），下面是版面（鍵盤高度、按鍵標示、數字行）。螢幕夠高的話，預覽固定在頁頂，
- * 捲到下面改版面時仍然看得到。這頁沒有試打欄，預覽已經即時顯示改動。
+ * 鍵盤外觀：頂部鍵盤預覽附直向／橫向切換，可即時預覽橫向分體鍵盤與中縫闊度；下面分主題與版面兩組。
+ * 螢幕夠高的話，預覽固定在頁頂，捲到下面改版面時仍然看得到。
  */
 @Composable
 internal fun AppearancePage(
     keyboard: KeyboardSettings,
     onChange: ((KeyboardSettings) -> KeyboardSettings) -> Unit,
+    onReset: () -> Unit,
     onOpenThemes: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val pinPreview = LocalConfiguration.current.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
+    val configuration = LocalConfiguration.current
+    val pinPreview = configuration.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
+    var previewLandscape by rememberSaveable(configuration.orientation) {
+        mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val sectionTitle = stringResource(R.string.section_appearance)
+    val resetDone = stringResource(R.string.reset_done)
     SubPage(
-        title = stringResource(R.string.section_appearance),
+        title = sectionTitle,
         onBack = onBack,
+        snackbar = snackbar,
         pinned = {
             if (pinPreview) {
-                KeyboardPreview(keyboard, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp))
+                KeyboardPreview(
+                    keyboard = keyboard,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+                    previewLandscape = previewLandscape,
+                    onPreviewLandscapeChange = { previewLandscape = it },
+                )
                 HorizontalDivider()
             }
         },
     ) {
-        if (!pinPreview) KeyboardPreview(keyboard, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        ThemeRow(keyboard.theme, keyboard.themeMode, onOpenThemes)
+        if (!pinPreview) {
+            KeyboardPreview(
+                keyboard = keyboard,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                previewLandscape = previewLandscape,
+                onPreviewLandscapeChange = { previewLandscape = it },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup {
+            ThemeRow(keyboard, onOpenThemes)
+            if (keyboard.theme == KeyboardTheme.CustomPhoto) {
+                val context = LocalContext.current
+                val photoStore = remember(context) { CustomBackgroundStore.get(context) }
+                val photo by photoStore.state.collectAsState()
+                val failedText = stringResource(R.string.custom_photo_failed)
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        if (!photoStore.importUri(uri)) Toast.makeText(context, failedText, Toast.LENGTH_LONG).show()
+                    }
+                }
+                GroupDivider()
+                CustomPhotoControls(
+                    keyboard = keyboard,
+                    dark = keyboard.themeMode.dark(isSystemInDarkTheme()),
+                    photo = photo,
+                    onPickPhoto = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    onClearPhoto = { scope.launch { photoStore.clear() } },
+                    onChange = onChange,
+                )
+            }
+        }
         SectionTitle(stringResource(R.string.section_layout))
-        // 鍵盤高度只在鍵盤的調整高度模式改，這裏寫出現況和做法。
-        ActionRow(
-            title = stringResource(R.string.keyboard_height),
-            summary = heightSummary(keyboard.height) + "\n" + stringResource(R.string.keyboard_height_how),
-        )
-        // 只啟用粵拼時，按鍵不顯示字根，這項沒有作用。
-        if (keyboard.radicals) {
+        SettingsGroup {
+            // 鍵盤高度只在鍵盤的調整高度模式改，這裏寫出現況和做法（純提示，無箭咀）。
+            ActionRow(
+                title = stringResource(R.string.keyboard_height),
+                summary = heightSummary(keyboard.height) + "\n" + stringResource(R.string.keyboard_height_how),
+            )
+            GroupDivider()
+            // 只啟用粵拼時灰掉並提示原因，不隱藏。
             ChoiceRow(
                 title = stringResource(R.string.key_labels),
                 options = listOf(
                     KeyLabels.LettersLarge to stringResource(R.string.labels_letters),
                     KeyLabels.RadicalsLarge to stringResource(R.string.labels_radicals),
                     KeyLabels.LettersOnly to stringResource(R.string.labels_letters_only),
+                    KeyLabels.RadicalsOnly to stringResource(R.string.labels_radicals_only),
                 ),
                 selected = keyboard.labels,
+                enabled = keyboard.radicals,
+                disabledSummary = stringResource(R.string.requires_quick_or_cangjie_setting),
                 onSelect = { value -> onChange { it.copy(labels = value) } },
             )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.number_row),
+                summary = stringResource(R.string.number_row_summary),
+                checked = keyboard.numberRow,
+                onCheckedChange = { value -> onChange { it.copy(numberRow = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.split_keyboard),
+                summary = stringResource(R.string.split_keyboard_summary),
+                checked = keyboard.splitKeyboard,
+                onCheckedChange = { value ->
+                    onChange { it.copy(splitKeyboard = value) }
+                    if (value) previewLandscape = true
+                },
+            )
+            if (keyboard.splitKeyboard) {
+                GroupDivider()
+                SplitGapSliderRow(
+                    gapPercent = keyboard.splitGapPercent,
+                    onGapChange = { gap ->
+                        previewLandscape = true
+                        onChange { it.copy(splitGapPercent = gap) }
+                    },
+                )
+            }
         }
-        SwitchRow(
-            title = stringResource(R.string.number_row),
-            summary = stringResource(R.string.number_row_summary),
-            checked = keyboard.numberRow,
-            onCheckedChange = { value -> onChange { it.copy(numberRow = value) } },
+        ResetDefaultsButton(
+            label = stringResource(R.string.reset_page_defaults),
+            confirmTitle = stringResource(R.string.reset_page_confirm_title, sectionTitle),
+            confirmBody = stringResource(R.string.reset_page_confirm_body),
+            onReset = {
+                onReset()
+                scope.launch { snackbar.showSnackbar(resetDone) }
+            },
         )
-        SwitchRow(
-            title = stringResource(R.string.split_keyboard),
-            summary = stringResource(R.string.split_keyboard_summary),
-            checked = keyboard.splitKeyboard,
-            onCheckedChange = { value -> onChange { it.copy(splitKeyboard = value) } },
+    }
+}
+
+/** 分體鍵盤中縫闊度的步進滑桿（10%–40%，每格 5%）；拖動時上方橫向預覽即時拉闊或收窄。 */
+@Composable
+private fun SplitGapSliderRow(gapPercent: Int, onGapChange: (Int) -> Unit) {
+    val steps = ((SplitGap.MAX - SplitGap.MIN) / SplitGap.STEP) - 1
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.split_gap), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = stringResource(R.string.height_percent, gapPercent),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            text = stringResource(R.string.split_gap_slider_hint, gapPercent),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Slider(
+            value = gapPercent.toFloat(),
+            onValueChange = { raw ->
+                val snapped = SplitGap.nearest(raw)
+                if (snapped != gapPercent) onGapChange(snapped)
+            },
+            valueRange = SplitGap.MIN.toFloat()..SplitGap.MAX.toFloat(),
+            steps = steps,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -490,31 +690,47 @@ internal val KeyVibration.label: Int
 @Composable
 internal fun ThemesPage(
     keyboard: KeyboardSettings,
-    onSelect: (KeyboardTheme) -> Unit,
-    onModeChange: (ThemeMode) -> Unit,
+    onChange: ((KeyboardSettings) -> KeyboardSettings) -> Unit,
     onBack: () -> Unit,
 ) {
-    val pinHeader = LocalConfiguration.current.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
+    val configuration = LocalConfiguration.current
+    val pinHeader = configuration.screenHeightDp >= PIN_PREVIEW_MIN_HEIGHT_DP
+    var previewLandscape by rememberSaveable(configuration.orientation) {
+        mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
     val dark = keyboard.themeMode.dark(isSystemInDarkTheme())
     val series = keyboard.theme.series
+    val extraAfterBrand = keyboard.theme == KeyboardTheme.CustomPhoto
     val grid = rememberLazyGridState(
-        initialFirstVisibleItemIndex = if (series == ThemeSeries.entries.first()) 0 else seriesIndex(series, header = !pinHeader),
+        initialFirstVisibleItemIndex = if (series == ThemeSeries.entries.first()) {
+            0
+        } else {
+            seriesIndex(series, header = !pinHeader, extraAfterBrand = extraAfterBrand)
+        },
     )
-    val header = @Composable { modifier: Modifier -> ThemeHeader(keyboard, onModeChange, modifier) }
+    val header = @Composable { modifier: Modifier ->
+        ThemeHeader(
+            keyboard = keyboard,
+            previewLandscape = previewLandscape,
+            onPreviewLandscapeChange = { previewLandscape = it },
+            onModeChange = { mode -> onChange { it.copy(themeMode = mode) } },
+            modifier = modifier,
+        )
+    }
     SubPage(
         title = stringResource(R.string.keyboard_theme),
         onBack = onBack,
         scrollContent = false,
         pinned = {
             if (pinHeader) header(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp))
-            SeriesTabs(grid, header = !pinHeader)
+            SeriesTabs(grid, header = !pinHeader, extraAfterBrand = extraAfterBrand)
         },
     ) {
         ThemeGrid(
             state = grid,
-            selected = keyboard.theme,
+            keyboard = keyboard,
             dark = dark,
-            onSelect = onSelect,
+            onChange = onChange,
             header = if (pinHeader) null else { { header(Modifier.padding(start = 6.dp, end = 6.dp, top = 12.dp)) } },
         )
     }
@@ -531,28 +747,46 @@ internal fun ClipboardPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    SubPage(stringResource(R.string.section_clipboard), onBack) {
-        SwitchRow(
-            title = stringResource(R.string.clipboard_history),
-            summary = stringResource(R.string.clipboard_history_summary),
-            checked = settings.clipboardHistory,
-            onCheckedChange = { value ->
-                onChange { it.copy(clipboardHistory = value) }
-                // 執行中的輸入法收到設定改變，也會清除手上的剪貼簿歷史；輸入法沒有執行的話，就靠這裏刪掉檔案。
-                if (!value) scope.launch(Dispatchers.IO) { ClipboardHistoryFile.delete(context) }
+    val snackbar = remember { SnackbarHostState() }
+    val sectionTitle = stringResource(R.string.section_clipboard)
+    val resetDone = stringResource(R.string.reset_done)
+    SubPage(sectionTitle, onBack, snackbar = snackbar) {
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup {
+            SwitchRow(
+                title = stringResource(R.string.clipboard_history),
+                summary = stringResource(R.string.clipboard_history_summary),
+                checked = settings.clipboardHistory,
+                onCheckedChange = { value ->
+                    onChange { it.copy(clipboardHistory = value) }
+                    // 執行中的輸入法收到設定改變，也會清除手上的剪貼簿歷史；輸入法沒有執行的話，就靠這裏刪掉檔案。
+                    if (!value) scope.launch(Dispatchers.IO) { ClipboardHistoryFile.delete(context) }
+                },
+            )
+            // 縮短了的話，執行中的輸入法即時刪去過期的項目；輸入法沒有執行的話，下次啟動時刪。
+            if (settings.clipboardHistory) {
+                GroupDivider()
+                ChoiceRow(
+                    title = stringResource(R.string.clipboard_retention),
+                    options = ClipboardRetention.entries.map { it to stringResource(it.label) },
+                    selected = settings.clipboardRetention,
+                    onSelect = { value -> onChange { it.copy(clipboardRetention = value) } },
+                )
+            }
+            GroupDivider()
+            ActionRow(stringResource(R.string.saved_phrases), stringResource(R.string.saved_phrases_summary), onClick = onOpenPhrases)
+            GroupDivider()
+            ActionRow(stringResource(R.string.saved_images), stringResource(R.string.saved_images_summary), onClick = onOpenImages)
+        }
+        ResetDefaultsButton(
+            label = stringResource(R.string.reset_page_defaults),
+            confirmTitle = stringResource(R.string.reset_page_confirm_title, sectionTitle),
+            confirmBody = stringResource(R.string.reset_page_confirm_body),
+            onReset = {
+                onChange { it.resetClipboard() }
+                scope.launch { snackbar.showSnackbar(resetDone) }
             },
         )
-        // 縮短了的話，執行中的輸入法即時刪去過期的項目；輸入法沒有執行的話，下次啟動時刪。
-        if (settings.clipboardHistory) {
-            ChoiceRow(
-                title = stringResource(R.string.clipboard_retention),
-                options = ClipboardRetention.entries.map { it to stringResource(it.label) },
-                selected = settings.clipboardRetention,
-                onSelect = { value -> onChange { it.copy(clipboardRetention = value) } },
-            )
-        }
-        ActionRow(stringResource(R.string.saved_phrases), stringResource(R.string.saved_phrases_summary), onOpenPhrases)
-        ActionRow(stringResource(R.string.saved_images), stringResource(R.string.saved_images_summary), onOpenImages)
     }
 }
 
@@ -561,25 +795,30 @@ internal fun ClipboardPage(
 internal fun PrivacyPage(settings: UserSettings, onChange: ((UserSettings) -> UserSettings) -> Unit, onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     SubPage(stringResource(R.string.section_privacy), onBack) {
-        SwitchRow(
-            title = stringResource(R.string.crash_reports),
-            summary = stringResource(R.string.crash_reports_summary),
-            checked = settings.crashReports,
-            onCheckedChange = { value -> onChange { it.copy(crashReports = value) } },
-        )
-        SwitchRow(
-            title = stringResource(R.string.usage_stats),
-            summary = stringResource(R.string.usage_stats_summary),
-            checked = settings.usageStats,
-            onCheckedChange = { value -> onChange { it.copy(usageStats = value) } },
-        )
-        ActionRow(stringResource(R.string.privacy_policy), null) { uriHandler.openUri(privacyPolicyUrl()) }
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup {
+            SwitchRow(
+                title = stringResource(R.string.crash_reports),
+                summary = stringResource(R.string.crash_reports_summary),
+                checked = settings.crashReports,
+                onCheckedChange = { value -> onChange { it.copy(crashReports = value) } },
+            )
+            GroupDivider()
+            SwitchRow(
+                title = stringResource(R.string.usage_stats),
+                summary = stringResource(R.string.usage_stats_summary),
+                checked = settings.usageStats,
+                onCheckedChange = { value -> onChange { it.copy(usageStats = value) } },
+            )
+            GroupDivider()
+            ActionRow(stringResource(R.string.privacy_policy), null) { uriHandler.openUri(privacyPolicyUrl()) }
+        }
     }
 }
 
-/** 關於：品牌卡（版本、網站、原始碼、聯絡我們），下面是為 GInput 評分、私隱政策和開源授權。連按品牌卡的飛豬，牠會飛過畫面。 */
+/** 關於：品牌卡（版本、網站、原始碼、聯絡我們），下面是重新打開首次設定導航、評分、私隱政策和開源授權。 */
 @Composable
-internal fun AboutPage(onOpenLicenses: () -> Unit, onBack: () -> Unit) {
+internal fun AboutPage(onReopenSetup: () -> Unit, onOpenLicenses: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -603,12 +842,18 @@ internal fun AboutPage(onOpenLicenses: () -> Unit, onBack: () -> Unit) {
             },
             onEasterEgg = { flying = true },
         )
-        Spacer(Modifier.height(8.dp))
-        ActionRow(stringResource(R.string.rate_app), stringResource(R.string.rate_app_summary)) {
-            openPlayListing(context) { uriHandler.openUri(it) }
+        Spacer(Modifier.height(12.dp))
+        SettingsGroup {
+            ActionRow(stringResource(R.string.setup_reopen), stringResource(R.string.setup_reopen_summary), onClick = onReopenSetup)
+            GroupDivider()
+            ActionRow(stringResource(R.string.rate_app), stringResource(R.string.rate_app_summary)) {
+                openPlayListing(context) { uriHandler.openUri(it) }
+            }
+            GroupDivider()
+            ActionRow(stringResource(R.string.privacy_policy), null) { uriHandler.openUri(privacyPolicyUrl()) }
+            GroupDivider()
+            ActionRow(stringResource(R.string.licenses), stringResource(R.string.licenses_summary), onClick = onOpenLicenses)
         }
-        ActionRow(stringResource(R.string.privacy_policy), null) { uriHandler.openUri(privacyPolicyUrl()) }
-        ActionRow(stringResource(R.string.licenses), stringResource(R.string.licenses_summary), onOpenLicenses)
     }
 }
 

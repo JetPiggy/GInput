@@ -33,6 +33,6 @@ data class EngineSettings(
     val looseSpelling: Boolean = true,
     /** 英式拼法（arm → 啱、jor → 咗）：寬鬆拼法開啟時才生效；關了仍然接受懶音和港式拼法。 */
     val englishSpelling: Boolean = true,
-    /** 連打：速成和倉頡可以連續打幾個字的碼，出整句候選；預設關閉。 */
-    val continuousTyping: Boolean = false,
+    /** 連打：速成和倉頡可以連續打幾個字的碼，出整句候選；預設開啟（ADR 0017）。 */
+    val continuousTyping: Boolean = true,
 )

@@ -1,8 +1,13 @@
 package com.jetpiggy.ginput.settings
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -37,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -44,10 +52,13 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,13 +68,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,12 +97,15 @@ import com.jetpiggy.ginput.R
 import com.jetpiggy.ginput.engine.Candidate
 import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.keyboard.ClipboardContent
+import com.jetpiggy.ginput.keyboard.CustomBackgroundState
+import com.jetpiggy.ginput.keyboard.CustomBackgroundStore
 import com.jetpiggy.ginput.keyboard.KeyboardColors
 import com.jetpiggy.ginput.keyboard.KeyboardScreen
 import com.jetpiggy.ginput.keyboard.NavigationBarSpace
 import com.jetpiggy.ginput.keyboard.colors
 import com.jetpiggy.ginput.keyboard.keyShadow
 import com.jetpiggy.ginput.keyboard.keyboardBackground
+import com.jetpiggy.ginput.keyboard.swatchColor
 import com.jetpiggy.ginput.typing.FieldKind
 import com.jetpiggy.ginput.typing.KeyboardState
 import kotlinx.coroutines.launch
@@ -131,32 +149,94 @@ private val PreviewState = KeyboardState(
 )
 
 /**
- * 鍵盤預覽：真正的鍵盤畫面，用現在的主題、鍵盤高度、按鍵標示和數字行，改了即時看到。
+ * 鍵盤預覽：真正的鍵盤畫面，用現在的主題、鍵盤高度、按鍵標示、數字行和分體鍵盤，改了即時看到。
  * 只供觀看：上面蓋了一層接收觸控的空位，按鍵按不到；預覽跟着設定一起捲動時，在上面拖動仍然可以捲動。
+ * 傳入 onPreviewLandscapeChange 時，上方提供「直向／橫向」切換，直拎手機也能即時預覽橫向分體鍵盤與中縫闊度。
  * TalkBack 只讀「鍵盤預覽」。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun KeyboardPreview(keyboard: KeyboardSettings, modifier: Modifier = Modifier) {
+internal fun KeyboardPreview(
+    keyboard: KeyboardSettings,
+    modifier: Modifier = Modifier,
+    previewLandscape: Boolean? = null,
+    onPreviewLandscapeChange: ((Boolean) -> Unit)? = null,
+    markTopCandidate: Boolean = keyboard.splitSpace != null,
+    portraitScale: Float = 1f,
+    showHint: Boolean = true,
+) {
     val dark = keyboard.themeMode.dark(isSystemInDarkTheme())
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        KeyboardPreviewFrame(keyboard, dark, scale = 1f, PreviewShape, Modifier.fillMaxWidth())
-        Text(
-            text = stringResource(R.string.keyboard_preview_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val config = LocalConfiguration.current
+    val landscape = previewLandscape ?: (config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+    // 預覽橫向分體鍵盤時用空閒狀態（composition 為空），手機橫向才看得到頂部「1–5｜工具鍵｜6–0」分體數字列。
+    val previewState = if (landscape && keyboard.splitKeyboard) {
+        KeyboardState()
+    } else {
+        PreviewState.copy(markTopCandidate = markTopCandidate)
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (onPreviewLandscapeChange != null) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(false to R.string.preview_portrait, true to R.string.preview_landscape)
+                    .forEachIndexed { index, (isLand, labelRes) ->
+                        SegmentedButton(
+                            selected = landscape == isLand,
+                            onClick = { onPreviewLandscapeChange(isLand) },
+                            shape = SegmentedButtonDefaults.itemShape(index, count = 2),
+                            icon = {},
+                        ) {
+                            Text(stringResource(labelRes), maxLines = 1)
+                        }
+                    }
+            }
+        }
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val landscapeWidth = maxOf(config.screenWidthDp, config.screenHeightDp).dp.coerceAtLeast(LANDSCAPE_PREVIEW_WIDTH)
+            val targetWidth = if (landscape) landscapeWidth else maxWidth
+            val scale = if (landscape) (maxWidth / targetWidth).coerceAtMost(1f) else portraitScale.coerceIn(0.4f, 1f)
+            KeyboardPreviewFrame(
+                keyboard = keyboard,
+                dark = dark,
+                scale = scale,
+                shape = PreviewShape,
+                modifier = if (scale < 1f && !landscape) Modifier else Modifier.fillMaxWidth(),
+                previewState = previewState,
+                forceLandscape = previewLandscape,
+                virtualWidth = targetWidth,
+            )
+        }
+        if (showHint) {
+            Text(
+                text = stringResource(R.string.keyboard_preview_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
+private val LANDSCAPE_PREVIEW_WIDTH = 680.dp
+
 /**
- * 鍵盤預覽的鍵盤：用主題的深色或淺色那組顏色。scale 小於 1 時，按螢幕的闊度（真正鍵盤的闊度）畫，再按比例縮小，
- * 佔的位置也跟着縮小。
+ * 鍵盤預覽的鍵盤：用主題的深色或淺色那組顏色。scale 小於 1 時，按 virtualWidth（真正鍵盤的闊度）畫，
+ * 再按比例縮小，佔的位置也跟着縮小。
  */
 @Composable
-private fun KeyboardPreviewFrame(keyboard: KeyboardSettings, dark: Boolean, scale: Float, shape: Shape, modifier: Modifier) {
+private fun KeyboardPreviewFrame(
+    keyboard: KeyboardSettings,
+    dark: Boolean,
+    scale: Float,
+    shape: Shape,
+    modifier: Modifier,
+    previewState: KeyboardState = PreviewState,
+    forceLandscape: Boolean? = null,
+    virtualWidth: Dp = LocalConfiguration.current.screenWidthDp.dp,
+) {
     val description = stringResource(R.string.keyboard_preview)
     val navigationBar = remember { NavigationBarSpace() }
-    val keyboardWidth = LocalConfiguration.current.screenWidthDp.dp
     Box(
         modifier
             .clip(shape)
@@ -164,13 +244,13 @@ private fun KeyboardPreviewFrame(keyboard: KeyboardSettings, dark: Boolean, scal
             .clearAndSetSemantics { contentDescription = description },
     ) {
         Crossfade(
-            targetState = keyboard.theme to dark,
+            targetState = Triple(keyboard.theme, dark, forceLandscape),
             animationSpec = tween(THEME_FADE_MILLIS),
             label = "theme",
-            modifier = if (scale < 1f) Modifier.scaled(keyboardWidth, scale) else Modifier,
-        ) { (theme, themeDark) ->
+            modifier = if (scale < 1f) Modifier.scaled(virtualWidth, scale) else Modifier,
+        ) { (theme, themeDark, land) ->
             KeyboardScreen(
-                state = PreviewState,
+                state = previewState,
                 settings = keyboard.copy(theme = theme, keyPreview = false, keySound = false),
                 field = FieldKind.Text,
                 emojiCategories = emptyList(),
@@ -179,6 +259,7 @@ private fun KeyboardPreviewFrame(keyboard: KeyboardSettings, dark: Boolean, scal
                 onKey = {},
                 navigationBar = navigationBar,
                 dark = themeDark,
+                forceLandscape = land,
             )
         }
         // 觸控只到這一層（不會傳給下面的按鍵），沒有用掉的拖動交給外面捲動。
@@ -205,7 +286,7 @@ private fun Modifier.scaled(width: Dp, scale: Float): Modifier = layout { measur
 
 /** 「鍵盤外觀」頁的主題：目前的主題、深淺和小樣本，按一下打開主題頁。 */
 @Composable
-internal fun ThemeRow(theme: KeyboardTheme, mode: ThemeMode, onClick: () -> Unit) {
+internal fun ThemeRow(keyboard: KeyboardSettings, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -218,12 +299,12 @@ internal fun ThemeRow(theme: KeyboardTheme, mode: ThemeMode, onClick: () -> Unit
             title = stringResource(R.string.keyboard_theme),
             summary = stringResource(
                 R.string.theme_row_summary,
-                themeName(theme),
-                stringResource(if (mode == ThemeMode.System) R.string.theme_mode_system_summary else mode.label),
+                themeName(keyboard.theme),
+                stringResource(if (keyboard.themeMode == ThemeMode.System) R.string.theme_mode_system_summary else keyboard.themeMode.label),
             ),
             modifier = Modifier.weight(1f),
         )
-        ThemeSwatch(theme, mode)
+        ThemeSwatch(keyboard)
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
@@ -234,19 +315,35 @@ internal fun ThemeRow(theme: KeyboardTheme, mode: ThemeMode, onClick: () -> Unit
 
 /**
  * 主題頁的內容：主題按系列分段，每段一個標題，下面是小鍵盤樣本，按一下就套用。樣本用 dark 那組顏色，和鍵盤一樣。
+ * 選中「自訂相片」時在品牌系列下方展開選相、鍵帽顏色與不透明度控制。
  * header 不是 null 的話（矮的螢幕）放在最頂，跟着一起捲動。
  */
 @Composable
 internal fun ThemeGrid(
     state: LazyGridState,
-    selected: KeyboardTheme,
+    keyboard: KeyboardSettings,
     dark: Boolean,
-    onSelect: (KeyboardTheme) -> Unit,
+    onChange: ((KeyboardSettings) -> KeyboardSettings) -> Unit,
     header: (@Composable () -> Unit)?,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember(context) { CustomBackgroundStore.get(context) }
+    val photo by store.state.collectAsState()
+    val failedText = stringResource(R.string.custom_photo_failed)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            if (!store.importUri(uri)) Toast.makeText(context, failedText, Toast.LENGTH_LONG).show()
+        }
+    }
+    val launchPicker = {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val columns = ((screenWidth - ThemePageMargin * 2 + ThemeGridGap) / (ThemeSampleMinWidth + ThemeGridGap)).toInt()
         .coerceIn(MIN_THEMES_PER_ROW, MAX_THEMES_PER_ROW)
+    val showCustomControls = keyboard.theme == KeyboardTheme.CustomPhoto
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = state,
@@ -271,20 +368,215 @@ internal fun ThemeGrid(
                 )
             }
             items(KeyboardTheme.entries.filter { it.series == series }, key = { it }) { theme ->
-                ThemeOption(theme, theme.colors(dark), selected = theme == selected) { onSelect(theme) }
+                val colors = if (theme == KeyboardTheme.CustomPhoto) {
+                    keyboard.copy(theme = theme).colors(dark, photo)
+                } else {
+                    theme.colors(dark)
+                }
+                ThemeOption(theme, colors, selected = theme == keyboard.theme) {
+                    onChange { it.copy(theme = theme) }
+                    if (theme == KeyboardTheme.CustomPhoto && !photo.hasPhoto) launchPicker()
+                }
+            }
+            if (series == ThemeSeries.Brand && showCustomControls) {
+                item(key = "custom_photo_controls", span = { GridItemSpan(maxLineSpan) }) {
+                    SettingsGroup(horizontalPadding = ThemeGridGap / 2) {
+                        CustomPhotoControls(
+                            keyboard = keyboard,
+                            dark = dark,
+                            photo = photo,
+                            onPickPhoto = launchPicker,
+                            onClearPhoto = { scope.launch { store.clear() } },
+                            onChange = onChange,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** 主題頁格子裏每個系列標題的位置；header 在最頂的話全部後移一格。 */
-internal fun seriesIndex(series: ThemeSeries, header: Boolean): Int =
-    (if (header) 1 else 0) + ThemeSeries.entries.takeWhile { it != series }
-        .sumOf { previous -> 1 + KeyboardTheme.entries.count { it.series == previous } }
+/** 自訂相片主題的設定列：選擇／更換／清除相片、8 款鍵帽顏色圓點、以及 50%–95% 鍵帽不透明度滑桿。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CustomPhotoControls(
+    keyboard: KeyboardSettings,
+    dark: Boolean,
+    photo: CustomBackgroundState,
+    onPickPhoto: () -> Unit,
+    onClearPhoto: () -> Unit,
+    onChange: ((KeyboardSettings) -> KeyboardSettings) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RowText(
+                title = stringResource(R.string.custom_photo_title),
+                summary = stringResource(if (photo.hasPhoto) R.string.custom_photo_summary else R.string.custom_photo_empty_summary),
+                modifier = Modifier.weight(1f),
+            )
+            Column(horizontalAlignment = Alignment.End) {
+                FilledTonalButton(onClick = onPickPhoto) {
+                    Text(stringResource(if (photo.hasPhoto) R.string.custom_photo_change else R.string.custom_photo_pick))
+                }
+                if (photo.hasPhoto) {
+                    TextButton(onClick = onClearPhoto) {
+                        Text(stringResource(R.string.custom_photo_clear))
+                    }
+                }
+            }
+        }
+        GroupDivider()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.custom_keycap_color), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = customKeycapColorName(keyboard.customKeycapColor),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                for (option in CustomKeycapColor.entries) {
+                    KeycapColorSwatch(
+                        option = option,
+                        dark = dark,
+                        selected = keyboard.customKeycapColor == option,
+                        onSelect = { onChange { it.copy(customKeycapColor = option) } },
+                    )
+                }
+            }
+        }
+        GroupDivider()
+        val steps = ((CustomKeycapOpacity.MAX - CustomKeycapOpacity.MIN) / CustomKeycapOpacity.STEP) - 1
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.custom_keycap_opacity), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = stringResource(R.string.height_percent, keyboard.customKeycapOpacity),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = keyboard.customKeycapOpacity.toFloat(),
+                onValueChange = { raw ->
+                    val snapped = CustomKeycapOpacity.nearest(raw)
+                    if (snapped != keyboard.customKeycapOpacity) {
+                        onChange { it.copy(customKeycapOpacity = snapped) }
+                    }
+                },
+                valueRange = CustomKeycapOpacity.MIN.toFloat()..CustomKeycapOpacity.MAX.toFloat(),
+                steps = steps,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeycapColorSwatch(
+    option: CustomKeycapColor,
+    dark: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val label = customKeycapColorName(option)
+    val fill = option.swatchColor(dark)
+    val ringColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val checkTint = if (option == CustomKeycapColor.Charcoal || (option == CustomKeycapColor.Auto && dark)) {
+        Color.White
+    } else if (fill.luminance() > 0.45f) {
+        Color(0xFF161616)
+    } else {
+        Color.White
+    }
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .border(if (selected) 2.5.dp else 1.dp, ringColor, CircleShape)
+            .padding(if (selected) 3.dp else 1.dp)
+            .clip(CircleShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (option == CustomKeycapColor.Auto) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Color(0xFFFFFFFF))
+                drawPath(
+                    path = Path().apply {
+                        moveTo(size.width, 0f)
+                        lineTo(size.width, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    },
+                    color = Color(0xFF232730),
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(fill, CircleShape),
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = null,
+                tint = if (option == CustomKeycapColor.Auto) MaterialTheme.colorScheme.primary else checkTint,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun customKeycapColorName(color: CustomKeycapColor): String = stringResource(
+    when (color) {
+        CustomKeycapColor.Auto -> R.string.custom_keycap_color_auto
+        CustomKeycapColor.White -> R.string.custom_keycap_color_white
+        CustomKeycapColor.Charcoal -> R.string.custom_keycap_color_charcoal
+        CustomKeycapColor.PiggyPink -> R.string.custom_keycap_color_pink
+        CustomKeycapColor.SkyBlue -> R.string.custom_keycap_color_sky
+        CustomKeycapColor.MintTeal -> R.string.custom_keycap_color_teal
+        CustomKeycapColor.MilkTea -> R.string.custom_keycap_color_milk_tea
+        CustomKeycapColor.Lavender -> R.string.custom_keycap_color_lavender
+    },
+)
+
+/** 主題頁格子裏每個系列標題的位置；header 在最頂或品牌系列下方展開了自訂相片設定時，後面的系列相應後移。 */
+internal fun seriesIndex(series: ThemeSeries, header: Boolean, extraAfterBrand: Boolean = false): Int =
+    (if (header) 1 else 0) +
+        (if (extraAfterBrand && series.ordinal > ThemeSeries.Brand.ordinal) 1 else 0) +
+        ThemeSeries.entries.takeWhile { it != series }
+            .sumOf { previous -> 1 + KeyboardTheme.entries.count { it.series == previous } }
 
 /** 格子裏第 index 個項目屬於哪個系列；header 算作第一個系列。 */
-private fun seriesAt(index: Int, header: Boolean): ThemeSeries =
-    ThemeSeries.entries.lastOrNull { seriesIndex(it, header) <= index } ?: ThemeSeries.entries.first()
+private fun seriesAt(index: Int, header: Boolean, extraAfterBrand: Boolean = false): ThemeSeries =
+    ThemeSeries.entries.lastOrNull { seriesIndex(it, header, extraAfterBrand) <= index } ?: ThemeSeries.entries.first()
 
 /**
  * 系列的分頁標籤：按一下捲到該段；捲動時跟着目前看到的系列，捲到最底就是最後一個系列。
@@ -292,14 +584,14 @@ private fun seriesAt(index: Int, header: Boolean): ThemeSeries =
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SeriesTabs(state: LazyGridState, header: Boolean) {
+internal fun SeriesTabs(state: LazyGridState, header: Boolean, extraAfterBrand: Boolean = false) {
     val scope = rememberCoroutineScope()
     // 按了標籤之後，捲到底也可能捲不到那一段的標題：手指再拖動之前，標籤停在按了的那個。
     var tapped by remember { mutableStateOf<ThemeSeries?>(null) }
     LaunchedEffect(state) {
         state.interactionSource.interactions.collect { if (it is DragInteraction.Start) tapped = null }
     }
-    val visible by remember(state, header) {
+    val visible by remember(state, header, extraAfterBrand) {
         derivedStateOf {
             if (!state.canScrollForward && state.firstVisibleItemIndex > 0) return@derivedStateOf ThemeSeries.entries.last()
             // 頂部那一格大半已經捲走（例如只剩名稱），就看下一格。
@@ -307,7 +599,7 @@ internal fun SeriesTabs(state: LazyGridState, header: Boolean) {
             val first = layout.visibleItemsInfo
                 .firstOrNull { it.offset.y + it.size.height / 2 >= layout.viewportStartOffset }?.index
                 ?: state.firstVisibleItemIndex
-            seriesAt(first, header)
+            seriesAt(first, header, extraAfterBrand)
         }
     }
     val current = tapped ?: visible
@@ -318,7 +610,9 @@ internal fun SeriesTabs(state: LazyGridState, header: Boolean) {
                 selected = series == current,
                 onClick = {
                     tapped = series
-                    scope.launch { state.animateScrollToItem(if (series.ordinal == 0) 0 else seriesIndex(series, header)) }
+                    scope.launch {
+                        state.animateScrollToItem(if (series.ordinal == 0) 0 else seriesIndex(series, header, extraAfterBrand))
+                    }
                 },
                 text = { Text(names[index], maxLines = 1) },
                 selectedContentColor = MaterialTheme.colorScheme.primary,
@@ -340,19 +634,47 @@ internal fun SeriesTabs(state: LazyGridState, header: Boolean) {
 }
 
 /**
- * 主題頁頂部：縮小的鍵盤預覽，右邊是目前的主題；下面是「跟隨系統／淺色／深色」，這是鍵盤真正的設定，預覽和樣本跟着它。
+ * 主題頁頂部：縮小的鍵盤預覽，右邊是目前的主題和「直向／橫向」切換；下面是「跟隨系統／淺色／深色」，
+ * 這是鍵盤真正的設定，預覽和樣本跟着它。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ThemeHeader(keyboard: KeyboardSettings, onModeChange: (ThemeMode) -> Unit, modifier: Modifier = Modifier) {
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val scale = minOf(THEME_PREVIEW_SCALE, (screenWidth - ThemePageMargin * 2 - ThemeHeaderGap - ThemeInfoMinWidth) / screenWidth)
+internal fun ThemeHeader(
+    keyboard: KeyboardSettings,
+    previewLandscape: Boolean,
+    onPreviewLandscapeChange: (Boolean) -> Unit,
+    onModeChange: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val config = LocalConfiguration.current
+    val screenWidth = config.screenWidthDp.dp
+    val previewBoxWidth = minOf(
+        screenWidth * THEME_PREVIEW_SCALE,
+        (screenWidth - ThemePageMargin * 2 - ThemeHeaderGap - ThemeInfoMinWidth).coerceAtLeast(120.dp),
+    )
+    val virtualWidth = if (previewLandscape) {
+        maxOf(config.screenWidthDp, config.screenHeightDp).dp.coerceAtLeast(LANDSCAPE_PREVIEW_WIDTH)
+    } else {
+        screenWidth
+    }
+    val scale = (previewBoxWidth / virtualWidth).coerceAtMost(1f)
     val gap = with(LocalDensity.current) { ThemeHeaderGap.roundToPx() }
     val dark = keyboard.themeMode.dark(isSystemInDarkTheme())
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val previewState = if (previewLandscape && keyboard.splitKeyboard) KeyboardState() else PreviewState
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Layout(
             content = {
-                KeyboardPreviewFrame(keyboard, dark, scale, SampleShape, Modifier)
-                Column {
+                KeyboardPreviewFrame(
+                    keyboard = keyboard,
+                    dark = dark,
+                    scale = scale,
+                    shape = SampleShape,
+                    modifier = Modifier,
+                    previewState = previewState,
+                    forceLandscape = previewLandscape,
+                    virtualWidth = virtualWidth,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = stringResource(R.string.theme_current),
                         style = MaterialTheme.typography.labelMedium,
@@ -377,6 +699,19 @@ internal fun ThemeHeader(keyboard: KeyboardSettings, onModeChange: (ThemeMode) -
                 info.placeRelative(preview.width + gap, (height - info.height) / 2)
             }
         }
+        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = ThemeModeMaxWidth).fillMaxWidth()) {
+            listOf(false to R.string.preview_portrait, true to R.string.preview_landscape)
+                .forEachIndexed { index, (isLand, labelRes) ->
+                    SegmentedButton(
+                        selected = previewLandscape == isLand,
+                        onClick = { onPreviewLandscapeChange(isLand) },
+                        shape = SegmentedButtonDefaults.itemShape(index, count = 2),
+                        icon = {},
+                    ) {
+                        Text(stringResource(labelRes), maxLines = 1)
+                    }
+                }
+        }
         ThemeModeButtons(keyboard.themeMode, onModeChange, Modifier.widthIn(max = ThemeModeMaxWidth).fillMaxWidth())
     }
 }
@@ -384,7 +719,7 @@ internal fun ThemeHeader(keyboard: KeyboardSettings, onModeChange: (ThemeMode) -
 /** 主題用淺色還是深色：跟隨系統、淺色、深色三格。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThemeModeButtons(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit, modifier: Modifier) {
+internal fun ThemeModeButtons(mode: ThemeMode, onModeChange: (ThemeMode) -> Unit, modifier: Modifier) {
     SingleChoiceSegmentedButtonRow(modifier) {
         ThemeMode.entries.forEachIndexed { index, value ->
             SegmentedButton(
@@ -410,9 +745,15 @@ internal val ThemeMode.label: Int
 
 /** 一個主題的樣本：小鍵盤下面寫名稱；選中的有粗邊框和剔號。 */
 @Composable
-private fun ThemeOption(theme: KeyboardTheme, colors: KeyboardColors, selected: Boolean, onClick: () -> Unit) {
+internal fun ThemeOption(
+    theme: KeyboardTheme,
+    colors: KeyboardColors,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = ThemeGridGap / 2)
             .clip(SampleShape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
@@ -490,17 +831,19 @@ private fun MiniKeyboard(colors: KeyboardColors, modifier: Modifier) {
             MiniKey(colors.functionKey, colors, weight = 1.5f)
         }
         MiniRow {
-            MiniKey(colors.functionKey, colors, weight = 1.5f)
-            MiniKey(colors.key, colors, weight = 3f)
-            MiniKey(colors.functionKey, colors, weight = 1.5f)
+            MiniKey(colors.emojiKeyColor ?: colors.functionKey, colors, weight = 1.5f)
+            MiniKey(colors.spaceKeyColor ?: colors.key, colors, weight = 3f)
+            MiniKey(colors.enterKeyColor ?: colors.functionKey, colors, weight = 1.5f)
         }
     }
 }
 
 /** 設定主頁「鍵盤外觀」和「鍵盤外觀」頁主題旁邊的小樣本：只有三行按鍵，看得出主題的顏色。只是圖案，TalkBack 不讀。 */
 @Composable
-internal fun ThemeSwatch(theme: KeyboardTheme, mode: ThemeMode) {
-    val colors = theme.colors(mode.dark(isSystemInDarkTheme()))
+internal fun ThemeSwatch(keyboard: KeyboardSettings) {
+    val context = LocalContext.current
+    val photo by remember(context) { CustomBackgroundStore.get(context).state }.collectAsState()
+    val colors = keyboard.colors(keyboard.themeMode.dark(isSystemInDarkTheme()), photo)
     Column(
         modifier = Modifier
             .width(48.dp)
@@ -519,9 +862,9 @@ internal fun ThemeSwatch(theme: KeyboardTheme, mode: ThemeMode) {
             MiniKey(colors.functionKey, colors, weight = 1.5f, corner = SwatchKeyCorner)
         }
         MiniRow(height = 6.dp, gap = 2.dp) {
-            MiniKey(colors.functionKey, colors, weight = 1.5f, corner = SwatchKeyCorner)
-            MiniKey(colors.key, colors, weight = 3f, corner = SwatchKeyCorner)
-            MiniKey(colors.functionKey, colors, weight = 1.5f, corner = SwatchKeyCorner)
+            MiniKey(colors.emojiKeyColor ?: colors.functionKey, colors, weight = 1.5f, corner = SwatchKeyCorner)
+            MiniKey(colors.spaceKeyColor ?: colors.key, colors, weight = 3f, corner = SwatchKeyCorner)
+            MiniKey(colors.enterKeyColor ?: colors.functionKey, colors, weight = 1.5f, corner = SwatchKeyCorner)
         }
     }
 }
@@ -537,21 +880,32 @@ private fun MiniRow(height: Dp = 12.dp, gap: Dp = 3.dp, content: @Composable Row
     )
 }
 
-/** 一粒小按鍵，連底部 1dp 的實色陰影，和真正的按鍵一樣。 */
+/** 一粒小按鍵，連底部陰影與品牌主題外框，和真正的按鍵一樣。 */
 @Composable
 private fun RowScope.MiniKey(color: Color, colors: KeyboardColors, weight: Float = 1f, corner: Dp = MiniKeyCorner) {
+    val shape = RoundedCornerShape(corner)
     Spacer(
         Modifier
             .weight(weight)
             .fillMaxHeight()
             .keyShadow(colors.keyShadow, corner)
-            .background(color, RoundedCornerShape(corner)),
+            .background(color, shape)
+            .then(
+                if (colors.keyBorder != null && colors.keyBorderWidth > 0.dp) {
+                    Modifier.border(0.6.dp, colors.keyBorder, shape)
+                } else {
+                    Modifier
+                },
+            ),
     )
 }
 
 @Composable
 internal fun themeName(theme: KeyboardTheme): String = stringResource(
     when (theme) {
+        KeyboardTheme.JetPiggySticker -> R.string.theme_jetpiggy_sticker
+        KeyboardTheme.JetPiggyCloudSea -> R.string.theme_jetpiggy_cloud_sea
+        KeyboardTheme.CustomPhoto -> R.string.theme_custom_photo
         KeyboardTheme.Default -> R.string.theme_default
         KeyboardTheme.MilkTea -> R.string.theme_milk_tea
         KeyboardTheme.Tram -> R.string.theme_tram
@@ -584,6 +938,7 @@ internal fun themeName(theme: KeyboardTheme): String = stringResource(
 @Composable
 private fun seriesName(series: ThemeSeries): String = stringResource(
     when (series) {
+        ThemeSeries.Brand -> R.string.theme_series_brand
         ThemeSeries.Classic -> R.string.theme_series_classic
         ThemeSeries.Gradient -> R.string.theme_series_gradient
         ThemeSeries.HongKong -> R.string.theme_series_hong_kong

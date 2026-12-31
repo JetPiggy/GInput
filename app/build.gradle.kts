@@ -39,8 +39,8 @@ android {
         applicationId = "com.jetpiggy.ginput"
         minSdk = 28
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.2.0"
+        versionCode = 26
+        versionName = "1.3.0"
 
         // 當機回報（ADR 0001）：沒有 DSN 就不啟用 Sentry。
         buildConfigField("String", "SENTRY_DSN", localProperty("SENTRY_DSN").asBuildConfigString())

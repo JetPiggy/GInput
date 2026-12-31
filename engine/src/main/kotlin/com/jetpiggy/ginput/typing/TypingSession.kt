@@ -315,24 +315,67 @@ class TypingSession(
         publish()
     }
 
-    /** 改字：揀了整句候選的第 index 個字，候選列列出用同一段字母、可以換上的字。 */
-    fun startCharacterFix(index: Int) {
-        val part = sentenceParts()?.getOrNull(index) ?: return
+    /**
+     * 改字：揀了整句候選的第 index 個字，列出用同一段字母、以及改拆其他碼長時可以換上的字。
+     * sentenceIndex 指定要改哪一條整句候選；省略時，如果正在改字就沿用同一條整句，否則用第一條整句候選。
+     */
+    fun startCharacterFix(index: Int, sentenceIndex: Int? = null) {
+        val sentence = when {
+            sentenceIndex != null -> candidates.filter { it.sentence }.getOrNull(sentenceIndex)?.parts?.takeIf { it.isNotEmpty() }
+            fixChoices != null -> fixChoices?.sentence
+            else -> sentenceParts()
+        } ?: return
+        val part = sentence.getOrNull(index) ?: return
         val engine = engine() ?: return
+        val typed = composition.toString()
+        val engineSettings = settings().engine
         clearFollowUps()
-        fixChoices = CharacterFixChoices(part, engine.fixChoices(composition.toString(), part, settings().engine))
+        fixChoices = CharacterFixChoices(
+            sentence = sentence,
+            part = part,
+            choices = engine.fixChoices(typed, part, engineSettings),
+            resegment = engine.fixResegmentChoices(typed, part, engineSettings, fixes),
+        )
         publish()
     }
 
-    /** 改字：把揀中的字換成 text。整句候選只換那個字，不寫入；之後再組句也一定經過它。 */
-    fun fixCharacter(text: String) {
-        val part = fixChoices?.part ?: return
-        val sentence = sentenceParts() ?: return
-        val fixed = part.copy(text = text)
+    /**
+     * 改字：把揀中的字換成 text。
+     * codeLength 與原本相同時，整句候選只換那個字、其餘的字不變；不同時（重切分界），其餘字母即時重新組句。
+     * keepOpen 為 true 時（逐字點按面板），換完字仍留在改字狀態，方便接着改其他字或按寫入。
+     */
+    fun fixCharacter(text: String, codeLength: Int? = null, keepOpen: Boolean = false) {
+        val current = fixChoices ?: return
+        val part = current.part
+        val sentence = current.sentence
+        val newEnd = (part.start + (codeLength ?: (part.end - part.start))).coerceAtMost(composition.length)
+        val fixed = SentencePart(text, part.start, newEnd)
         clearFollowUps()
-        fixes = fixes.filterNot { it.start == part.start } + fixed
-        heldSentence = sentence.map { if (it == part) fixed else it }
+        if (newEnd == part.end) {
+            fixes = fixes.filter { it.end <= fixed.start || it.start >= fixed.end } + fixed
+            heldSentence = sentence.map { if (it == part) fixed else it }
+        } else {
+            // 重切分界：把目前這條整句在 part.start 之前的字一併鎖定，避免編輯次選整句時前半句跳回首選。
+            fixes = sentence.filter { it.end <= part.start } + fixed
+            heldSentence = null
+        }
         refreshCandidates()
+        if (keepOpen) {
+            val engine = engine()
+            val updated = sentenceParts()
+            if (engine != null && updated != null) {
+                val nextIndex = updated.indexOfFirst { it.start == part.start }.takeIf { it >= 0 } ?: 0
+                val nextPart = updated[nextIndex]
+                val typed = composition.toString()
+                val engineSettings = settings().engine
+                fixChoices = CharacterFixChoices(
+                    sentence = updated,
+                    part = nextPart,
+                    choices = engine.fixChoices(typed, nextPart, engineSettings),
+                    resegment = engine.fixResegmentChoices(typed, nextPart, engineSettings, fixes),
+                )
+            }
+        }
         publish()
     }
 
@@ -654,13 +697,18 @@ class TypingSession(
         val typed = composition.toString()
         val engine = engine()
         val found = if (typed.isEmpty()) emptyList() else engine?.candidates(typed, settings().engine, contextBefore, fixes).orEmpty()
-        // 剛改好字：整句候選只換了那個字，其餘的字照舊。
+        // 剛改好字：改好的整句排在整句候選最前，其餘的字照舊，後面的次選整句保留。
         val held = heldSentence
         candidates = if (held == null) {
             found
         } else {
-            found.map { if (it.sentence) it.copy(text = held.joinToString("") { part -> part.text }, parts = held) else it }
-                .distinctBy { it.text }
+            val firstSentence = found.indexOfFirst { it.sentence }
+            if (firstSentence < 0) {
+                found
+            } else {
+                val heldCandidate = found[firstSentence].copy(text = held.joinToString("") { part -> part.text }, parts = held)
+                (found.take(firstSentence) + heldCandidate + found.drop(firstSentence)).distinctBy { it.text }
+            }
         }
         val suggest = typed.isNotEmpty() && offerCompletions
         completions = if (suggest) engine?.englishSuggestions(typed).orEmpty() else emptyList()

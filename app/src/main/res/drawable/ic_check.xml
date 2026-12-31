@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols Rounded 的 check 圖示，Apache 2.0 授權，聲明見 assets/licenses/apache-2.0.txt。逐字點按改字面板寫入整句用。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M382,640L721,301Q732,290 749,290Q766,290 777,301Q788,312 788,329Q788,346 777,357L410,724Q398,736 382,736Q366,736 354,724L182,552Q171,541 171,524Q171,507 182,496Q193,485 210,485Q227,485 238,496L382,640Z" />
+</vector>

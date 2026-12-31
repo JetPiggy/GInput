@@ -124,11 +124,24 @@ class SplitKeyboardTest {
     }
 
     @Test
-    fun sideColumnCompactsWhenSplitKeyboardIsActive() {
-        assertEquals(72.dp, sideColumnWidth(0.dp, compact = false))
-        assertEquals(60.dp, sideColumnWidth(0.dp, compact = true))
-        assertEquals(84.dp, sideColumnWidth(24.dp, compact = false))
-        assertEquals(84.dp, sideColumnWidth(24.dp, compact = true))
+    fun sideColumnExpandsOnlyForCutout() {
+        assertEquals(72.dp, sideColumnWidth(0.dp))
+        assertEquals(84.dp, sideColumnWidth(24.dp))
+    }
+
+    @Test
+    fun horizontalDragOnAdjustStripStepsSplitGapPredictably() {
+        val stepPx = 40f
+        // 向右拖一格（40px）加 5%，拖兩格加 10%，上限 40%。
+        assertEquals(true to 25, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = stepPx, stepPx = stepPx, currentGap = 20))
+        assertEquals(true to 30, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = stepPx * 2, stepPx = stepPx, currentGap = 20))
+        assertEquals(true to 40, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = stepPx * 8, stepPx = stepPx, currentGap = 20))
+        // 向左拖收窄中縫；推到少於 5% 時合併，同時保留原本記住的中縫百分比。
+        assertEquals(true to 15, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = -stepPx, stepPx = stepPx, currentGap = 20))
+        assertEquals(true to 10, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = -stepPx * 2, stepPx = stepPx, currentGap = 20))
+        assertEquals(false to 15, splitGapAtDrag(startSplit = true, startGapPercent = 20, deltaX = -stepPx * 4, stepPx = stepPx, currentGap = 15))
+        // 未分體時向右拖兩格就開啟分體。
+        assertEquals(true to 10, splitGapAtDrag(startSplit = false, startGapPercent = 20, deltaX = stepPx * 2, stepPx = stepPx, currentGap = 20))
     }
 
     @Test

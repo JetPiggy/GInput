@@ -38,11 +38,9 @@ private val SideButtonMargin = 4.dp
 /** 手機橫向版面收起了系統的按鈕列時，鍵盤底部留的位置：加上鍵盤的邊距，最底一行離螢幕底部約 10dp。 */
 internal val LandscapeBottomGap = 6.dp
 
-/** 側欄的闊度：有開孔的一邊加闊，按鈕避開開孔；compact 為 true（開了分體鍵盤）時收緊到貼近按鈕，讓出空間給中縫。 */
-internal fun sideColumnWidth(cutout: Dp, compact: Boolean = false): Dp {
-    val needed = cutout + SideButtonWidth + SideButtonMargin * 2
-    return if (compact) needed else maxOf(SideColumnWidth, needed)
-}
+/** 側欄的闊度：有開孔的一邊加闊，按鈕避開開孔。 */
+internal fun sideColumnWidth(cutout: Dp): Dp =
+    maxOf(SideColumnWidth, cutout + SideButtonWidth + SideButtonMargin * 2)
 
 /**
  * 鍵盤的三欄：中間是候選列和按鍵，最闊 middleMaxWidth；左右兩欄跟中間一樣高，最少 leftWidth 和 rightWidth。
@@ -126,6 +124,7 @@ internal fun LeftSideColumn(
     hideKeyboard: Boolean,
     colors: KeyboardColors,
     onToggleTools: () -> Unit,
+    onAdjustHeight: () -> Unit = {},
     onKey: (KeyAction) -> Unit,
 ) {
     val dimensions = LocalKeyboardDimensions.current
@@ -139,6 +138,8 @@ internal fun LeftSideColumn(
                 selected = toolsOpen,
                 badge = settingsBadge,
                 stateDescription = stringResource(if (toolsOpen) R.string.state_toolbar_open else R.string.state_toolbar_closed),
+                onLongPress = onAdjustHeight,
+                longPressLabel = stringResource(R.string.toolbar_adjust_height),
                 onTap = onToggleTools,
             )
         }
@@ -196,6 +197,8 @@ private fun SideButton(
     selected: Boolean = false,
     badge: Boolean = false,
     stateDescription: String? = null,
+    onLongPress: (() -> Unit)? = null,
+    longPressLabel: String? = null,
     onTap: () -> Unit,
 ) {
     PressableBox(
@@ -207,6 +210,8 @@ private fun SideButton(
         description = description,
         stateDescription = stateDescription,
         onTap = onTap,
+        onLongPress = onLongPress,
+        longPressLabel = longPressLabel,
     ) {
         Box {
             KeyIcon(icon, if (selected) colors.onAccentSoft else colors.label)

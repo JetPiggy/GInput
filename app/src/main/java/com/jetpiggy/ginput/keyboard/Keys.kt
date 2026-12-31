@@ -3,7 +3,9 @@ package com.jetpiggy.ginput.keyboard
 import android.media.AudioManager
 import android.view.View
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -50,6 +52,7 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -179,15 +182,22 @@ private val PreviewShape = RoundedCornerShape(8.dp)
  * 按鍵底部 1dp 的實色陰影，不模糊。要放在 clip 之前，否則會被切掉。
  * 只畫鍵面外面露出的一截：漸變主題的按鍵半透明，鍵面下面不可以透出陰影。
  */
-internal fun Modifier.keyShadow(color: Color, corner: Dp = KeyCorner): Modifier = drawWithCache {
+internal fun Modifier.keyShadow(color: Color, corner: Dp = KeyCorner, depth: Dp = 1.dp): Modifier = drawWithCache {
     val radius = CornerRadius(corner.toPx())
     val face = Path().apply { addRoundRect(RoundRect(size.toRect(), radius)) }
-    val offset = Offset(0f, 1.dp.toPx())
+    val offset = Offset(0f, depth.toPx())
     onDrawBehind {
         clipPath(face, ClipOp.Difference) {
             drawRoundRect(color = color, topLeft = offset, size = size, cornerRadius = radius)
         }
     }
+}
+
+/** 按鍵鍵面外框：一般主題不畫；飛豬貼紙用粗墨線、果凍鍵帽用柔白高光邊。 */
+internal fun Modifier.keyBorder(colors: KeyboardColors, shape: RoundedCornerShape = KeyShape): Modifier {
+    val border = colors.keyBorder ?: return this
+    if (colors.keyBorderWidth <= 0.dp) return this
+    return border(colors.keyBorderWidth, border, shape)
 }
 
 /** 按鍵的底色：字元鍵、功能鍵，以及 Shift 開了時的兩種藍色（Accent 是大寫鎖定，AccentSoft 是單次大寫）。 */
@@ -248,10 +258,39 @@ internal fun KeyPreviewBubble(state: KeyPreviewState, origin: Offset, width: Flo
     val preview = state.shown ?: return
     val dimensions = LocalKeyboardDimensions.current
     val density = LocalDensity.current
-    val bubbleWidth = maxOf(with(density) { dimensions.previewWidth.toPx() }, preview.bounds.width)
-    val bubbleHeight = with(density) { dimensions.previewHeight.toPx() }
+    val isPiggyBubble = colors.style == KeyboardThemeStyle.JetPiggySticker
+    val baseW = maxOf(with(density) { dimensions.previewWidth.toPx() }, preview.bounds.width)
+    val baseH = with(density) { dimensions.previewHeight.toPx() }
+    val bubbleWidth = if (isPiggyBubble) baseW * 1.48f else baseW
+    val bubbleHeight = if (isPiggyBubble) baseH * 1.28f else baseH
     val x = (preview.bounds.center.x - origin.x - bubbleWidth / 2).coerceIn(0f, (width - bubbleWidth).coerceAtLeast(0f))
     val y = (preview.bounds.top - origin.y - bubbleHeight).coerceAtLeast(0f)
+    if (isPiggyBubble) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                .size(with(density) { bubbleWidth.toDp() }, with(density) { bubbleHeight.toDp() }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.brand_kb_popup_bubble),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.matchParentSize(),
+            )
+            // 豬耳在頂部佔約兩成高度，字往下微調到白色氣泡方框中央；氣泡底固定純白，配墨黑字。
+            Text(
+                text = preview.label,
+                color = Color(0xFF161616),
+                fontSize = previewFontSize(preview.label, dimensions.previewSize),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(top = with(density) { (bubbleHeight * 0.16f).toDp() }),
+            )
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
@@ -408,6 +447,8 @@ internal fun PressableBox(
     preview: String? = null,
     sound: KeySound = KeySound.Standard,
     mode: PressMode = PressMode.Button,
+    borderColor: Color? = null,
+    borderWidth: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val view = LocalView.current
@@ -432,6 +473,7 @@ internal fun PressableBox(
             .then(if (preview != null) Modifier.onGloballyPositioned { bounds = it.boundsInRoot() } else Modifier)
             .clip(KeyShape)
             .background(if (pressed) pressedColor else color)
+            .then(if (borderColor != null && borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, KeyShape) else Modifier)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button
@@ -502,6 +544,8 @@ internal fun RowScope.Key(
     weight: Float,
     description: String,
     style: KeyStyle = KeyStyle.Character,
+    /** 覆蓋按鍵底色（例如飛豬貼紙的紅披風 Enter、粉底 Emoji）；null 時按 style 取色。 */
+    colorOverride: Color? = null,
     onTap: () -> Unit,
     onLongPress: (() -> Unit)? = null,
     longPressLabel: String? = null,
@@ -519,8 +563,8 @@ internal fun RowScope.Key(
             .weight(weight)
             .fillMaxHeight()
             .padding(horizontal = KeyPaddingX, vertical = KeyPaddingY)
-            .keyShadow(colors.keyShadow),
-        color = when (style) {
+            .keyShadow(colors.keyShadow, depth = colors.keyShadowDepth),
+        color = colorOverride ?: when (style) {
             KeyStyle.Character -> colors.key
             KeyStyle.Function -> colors.functionKey
             KeyStyle.Accent -> colors.accent
@@ -535,6 +579,8 @@ internal fun RowScope.Key(
         preview = preview,
         sound = sound,
         mode = if (slide != null) PressMode.Key(slide, shift) else PressMode.Button,
+        borderColor = colors.keyBorder,
+        borderWidth = colors.keyBorderWidth,
         content = content,
     )
 }
@@ -587,13 +633,15 @@ internal fun RowScope.LetterKey(
         KeyLabels.LettersLarge -> shown to radical
         KeyLabels.RadicalsLarge -> radical to shown
         KeyLabels.LettersOnly -> shown to null
+        KeyLabels.RadicalsOnly -> radical to null
     }
     val mainSize = when (labels) {
         KeyLabels.LettersLarge -> dimensions.letterSize
         KeyLabels.RadicalsLarge -> dimensions.radicalSize
         KeyLabels.LettersOnly -> dimensions.lettersOnlySize
+        KeyLabels.RadicalsOnly -> dimensions.radicalSize
     }
-    // 直向標準高度的鍵面高 44dp：角落小字佔頂部 12dp；只有英文字母時讓開 4dp。其他高度按比例。
+    // 直向標準高度的鍵面高 44dp：角落小字佔頂部 12dp；只有單一標示時讓開 4dp 給數字提示。其他高度按比例。
     val face = dimensions.rowHeight - KeyPaddingY * 2
     val mainTop = face * when {
         corner != null -> 12f / 44f
@@ -603,7 +651,7 @@ internal fun RowScope.LetterKey(
     Key(
         colors,
         weight = 1f,
-        description = if (corner == null) shown else stringResource(R.string.key_letter_radical, shown, radical),
+        description = if (labels == KeyLabels.LettersOnly) shown else stringResource(R.string.key_letter_radical, shown, radical),
         onTap = onTap,
         onLongPress = onLongPress,
         longPressLabel = digit?.toString(),

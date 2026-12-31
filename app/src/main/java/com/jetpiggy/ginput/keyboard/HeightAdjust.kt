@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +28,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInteropFilter
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -77,7 +75,28 @@ private val GripWidth = 18.dp
 private val GripThickness = 2.dp
 private val GripGap = 4.dp
 
+/** 左右拖動調整列時，每移過這個距離改一格中縫闊度（5%），靈敏度跟上下調高度一致。 */
+internal val SplitGapStepDistance = 20.dp
+
 private enum class DragAxis { Undecided, Vertical, Horizontal }
+
+/** 依水平拖動距離計算分體狀態與中縫百分比；向左推到少於最小闊度一半時合併，並保留原本記住的中縫百分比。 */
+internal fun splitGapAtDrag(
+    startSplit: Boolean,
+    startGapPercent: Int,
+    deltaX: Float,
+    stepPx: Float,
+    currentGap: Int,
+): Pair<Boolean, Int> {
+    val startEffectiveGap = if (startSplit) startGapPercent else 0
+    val step = stepPx.coerceAtLeast(1f)
+    val raw = startEffectiveGap + (deltaX / step) * SplitGap.STEP
+    return if (raw < SplitGap.MIN / 2f) {
+        false to currentGap
+    } else {
+        true to SplitGap.nearest(raw)
+    }
+}
 
 /**
  * 一隻手指拖動調整列：上下拖動改鍵盤高度；canSplit 時左右拖動改分體中縫闊度（推回最窄就合併）。
@@ -90,23 +109,14 @@ private class StripDrag(
     private val startHeight: Float,
     val startSplit: Boolean,
     val startGapPercent: Int,
-    private val stripWidth: Float,
+    private val gapStepPx: Float,
 ) {
     var axis = DragAxis.Undecided
-    private val startEffectiveGap = if (startSplit) startGapPercent else 0
 
     fun percentAt(y: Float): Int = KeyboardHeight.nearest(startPercent * (startHeight - (y - startY)) / startHeight)
 
-    /** 傳回 (是否分體, 中縫百分比)；向左推到少於最小闊度一半時合併，並保留原本記住的中縫百分比。 */
-    fun splitAt(x: Float, currentGap: Int): Pair<Boolean, Int> {
-        val width = stripWidth.coerceAtLeast(1f)
-        val raw = startEffectiveGap + (x - startX) / width * 100f
-        return if (raw < SplitGap.MIN / 2f) {
-            false to currentGap
-        } else {
-            true to SplitGap.nearest(raw)
-        }
-    }
+    fun splitAt(x: Float, currentGap: Int): Pair<Boolean, Int> =
+        splitGapAtDrag(startSplit, startGapPercent, x - startX, gapStepPx, currentGap)
 }
 
 /** 調整列的觸控狀態，只在觸控事件裏讀寫，不用重組。 */
@@ -135,8 +145,9 @@ internal fun HeightAdjustStrip(
     val feedback by rememberUpdatedState(LocalKeyFeedback.current)
     val currentOnSave by rememberUpdatedState(onSave)
     val currentOnSaveSplit by rememberUpdatedState(onSaveSplit)
-    val keyAreaPx by rememberUpdatedState(with(LocalDensity.current) { keyArea.toPx() })
-    var stripWidthPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
+    val keyAreaPx by rememberUpdatedState(with(density) { keyArea.toPx() })
+    val gapStepPx by rememberUpdatedState(with(density) { SplitGapStepDistance.toPx() })
     val touch = remember(adjustment) { StripTouch() }
     val percent = adjustment.percent
     val label = stringResource(R.string.keyboard_height)
@@ -144,7 +155,6 @@ internal fun HeightAdjustStrip(
         modifier = Modifier
             .fillMaxWidth()
             .height(LocalKeyboardDimensions.current.barHeight)
-            .onSizeChanged { stripWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             // 底部一條分隔線，和下面的候選列分開。
             .drawBehind {
                 val line = 1.dp.toPx()
@@ -166,7 +176,7 @@ internal fun HeightAdjustStrip(
                             startHeight = keyAreaPx,
                             startSplit = adjustment.split,
                             startGapPercent = adjustment.gapPercent,
-                            stripWidth = stripWidthPx,
+                            gapStepPx = gapStepPx,
                         )
                         MotionEvent.ACTION_MOVE -> touch.drag?.let { drag ->
                             if (drag.axis == DragAxis.Undecided) {
@@ -257,6 +267,34 @@ internal fun HeightAdjustStrip(
             )
         }
         if (adjustment.canSplit) {
+            if (adjustment.split) {
+                GapStepButton(
+                    symbol = "−",
+                    description = stringResource(R.string.adjust_split_narrower),
+                    enabled = adjustment.gapPercent > SplitGap.MIN,
+                    colors = colors,
+                ) {
+                    val next = (adjustment.gapPercent - SplitGap.STEP).coerceAtLeast(SplitGap.MIN)
+                    if (next != adjustment.gapPercent) {
+                        adjustment.gapPercent = next
+                        feedback.step(view)
+                        currentOnSaveSplit(true, next)
+                    }
+                }
+                GapStepButton(
+                    symbol = "+",
+                    description = stringResource(R.string.adjust_split_wider),
+                    enabled = adjustment.gapPercent < SplitGap.MAX,
+                    colors = colors,
+                ) {
+                    val next = (adjustment.gapPercent + SplitGap.STEP).coerceAtMost(SplitGap.MAX)
+                    if (next != adjustment.gapPercent) {
+                        adjustment.gapPercent = next
+                        feedback.step(view)
+                        currentOnSaveSplit(true, next)
+                    }
+                }
+            }
             BarItem(
                 text = stringResource(if (adjustment.split) R.string.adjust_merge_button else R.string.adjust_split_button),
                 colors = colors,
@@ -270,5 +308,32 @@ internal fun HeightAdjustStrip(
         }
         BarItem(stringResource(R.string.adjust_height_reset), colors, english = true, onTap = onReset)
         BarItem(stringResource(R.string.adjust_height_done), colors, marked = true, english = true, onTap = onDone)
+    }
+}
+
+/** 調整列裏逐格收窄／拉闊分體中縫的按鈕（− / +）。 */
+@Composable
+private fun GapStepButton(
+    symbol: String,
+    description: String,
+    enabled: Boolean,
+    colors: KeyboardColors,
+    onTap: () -> Unit,
+) {
+    PressableBox(
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        color = colors.functionKey,
+        pressedColor = colors.pressedKey,
+        description = description,
+        onTap = { if (enabled) onTap() },
+    ) {
+        Text(
+            text = symbol,
+            color = if (enabled) colors.label else colors.secondaryLabel.copy(alpha = 0.4f),
+            fontSize = 17.sp,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
     }
 }

@@ -84,8 +84,18 @@ private fun SettingsCategory.screen(): Screen = when (this) {
 private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, images: SavedImageStore, start: Screen) {
     val settings by store.settings.collectAsStateWithLifecycle()
     val savedPhrases by phrases.phrases.collectAsStateWithLifecycle()
-    if (!settings.setupDone) {
-        SetupWizard(settings, store::update, onFinish = { store.update { it.copy(setupDone = true) } })
+    var reopeningSetup by rememberSaveable { mutableStateOf(false) }
+    if (!settings.setupDone || reopeningSetup) {
+        SetupWizard(
+            settings = settings,
+            onChange = store::update,
+            reopened = reopeningSetup,
+            onFinish = {
+                reopeningSetup = false
+                if (!settings.setupDone) store.update { it.copy(setupDone = true) }
+            },
+            onCancel = if (reopeningSetup) ({ reopeningSetup = false }) else null,
+        )
         return
     }
     var screen by rememberSaveable { mutableStateOf(start) }
@@ -100,19 +110,24 @@ private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, images: Save
     BackHandler(enabled = screen != Screen.Settings, onBack = back)
     pageStates.SaveableStateProvider(screen.name) {
         when (screen) {
-            Screen.Settings -> SettingsScreen(settings, savedPhrases.items.size, onOpen = { screen = it.screen() })
+            Screen.Settings -> SettingsScreen(
+                settings = settings,
+                phraseCount = savedPhrases.items.size,
+                onOpen = { screen = it.screen() },
+                onResetAll = { store.update { it.resetAll() } },
+            )
             Screen.Schemes -> SchemesPage(settings, store::update, back)
             Screen.Typing -> TypingPage(settings, store::update, back)
             Screen.Appearance -> AppearancePage(
                 settings.keyboardOnScreen,
                 onChange = { transform -> store.update { it.copy(keyboard = transform(it.keyboard)) } },
+                onReset = { store.update { it.resetAppearance() } },
                 onOpenThemes = { screen = Screen.Themes },
                 onBack = back,
             )
             Screen.Themes -> ThemesPage(
                 settings.keyboardOnScreen,
-                onSelect = { theme -> store.update { it.copy(keyboard = it.keyboard.copy(theme = theme)) } },
-                onModeChange = { mode -> store.update { it.copy(keyboard = it.keyboard.copy(themeMode = mode)) } },
+                onChange = { transform -> store.update { it.copy(keyboard = transform(it.keyboard)) } },
                 onBack = back,
             )
             Screen.Clipboard -> ClipboardPage(
@@ -125,7 +140,11 @@ private fun SettingsApp(store: SettingsStore, phrases: PhraseStore, images: Save
             Screen.Phrases -> PhrasesScreen(phrases, onBack = back)
             Screen.Images -> SavedImagesScreen(images, onBack = back)
             Screen.Privacy -> PrivacyPage(settings, store::update, back)
-            Screen.About -> AboutPage(onOpenLicenses = { screen = Screen.Licenses }, onBack = back)
+            Screen.About -> AboutPage(
+                onReopenSetup = { reopeningSetup = true },
+                onOpenLicenses = { screen = Screen.Licenses },
+                onBack = back,
+            )
             Screen.Licenses -> LicensesScreen(
                 onBack = back,
                 onOpenNotice = { index ->

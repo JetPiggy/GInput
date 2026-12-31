@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,6 +63,7 @@ import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.typing.SpaceMode
 import com.jetpiggy.ginput.update.UpdateNotices
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /** 分類摘要裏各項之間的分隔。 */
 private const val SUMMARY_SEPARATOR = " · "
@@ -74,9 +78,20 @@ internal enum class SettingsCategory { Schemes, Typing, Appearance, Clipboard, P
  * 設定項目和預設值見 docs/spec/v1.md 的「設定 App」。
  */
 @Composable
-internal fun SettingsScreen(settings: UserSettings, phraseCount: Int, onOpen: (SettingsCategory) -> Unit) {
+internal fun SettingsScreen(
+    settings: UserSettings,
+    phraseCount: Int,
+    onOpen: (SettingsCategory) -> Unit,
+    onResetAll: () -> Unit,
+) {
     val imeStatus = rememberImeStatus()
-    Scaffold(bottomBar = { TryKeyboardBar(imeStatus.isDefault) }) { padding ->
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resetDone = stringResource(R.string.reset_done)
+    Scaffold(
+        bottomBar = { TryKeyboardBar(imeStatus.isDefault) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
@@ -87,6 +102,15 @@ internal fun SettingsScreen(settings: UserSettings, phraseCount: Int, onOpen: (S
             ImeStatusCard(imeStatus)
             UpdateCards()
             CategoryList(settings, phraseCount, onOpen)
+            ResetDefaultsButton(
+                label = stringResource(R.string.reset_all_defaults),
+                confirmTitle = stringResource(R.string.reset_all_confirm_title),
+                confirmBody = stringResource(R.string.reset_all_confirm_body),
+                onReset = {
+                    onResetAll()
+                    scope.launch { snackbar.showSnackbar(resetDone) }
+                },
+            )
         }
     }
 }
@@ -260,7 +284,7 @@ private fun CategoryList(settings: UserSettings, phraseCount: Int, onOpen: (Sett
                     heightSummary(settings.keyboard.height),
                 ),
             ),
-            trailing = { ThemeSwatch(settings.keyboard.theme, settings.keyboard.themeMode) },
+            trailing = { ThemeSwatch(settings.keyboard) },
         ),
         CategoryEntry(
             SettingsCategory.Clipboard,

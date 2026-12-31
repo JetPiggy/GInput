@@ -1,15 +1,31 @@
 package com.jetpiggy.ginput.keyboard
 
+import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.jetpiggy.ginput.R
+import com.jetpiggy.ginput.settings.CustomKeycapColor
+import com.jetpiggy.ginput.settings.CustomKeycapOpacity
+import com.jetpiggy.ginput.settings.KeyboardSettings
 import com.jetpiggy.ginput.settings.KeyboardTheme
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** 特殊品牌與自訂底圖主題的繪製風格；Standard 是一般的純色或漸變主題。 */
+enum class KeyboardThemeStyle {
+    Standard,
+    JetPiggySticker,
+    JetPiggyCloudSea,
+    CustomPhoto,
+}
 
 @Immutable
 data class KeyboardColors(
@@ -31,7 +47,7 @@ data class KeyboardColors(
     val rememberedChip: Color,
     /** 「空白鍵選中文」模式下，首選字剛好是記憶字時的底色；和首選字的灰底一樣比一般的底色突出一級。 */
     val rememberedChipMarked: Color,
-    /** 按鍵底部 1dp 的實色陰影。 */
+    /** 按鍵底部實色陰影。 */
     val keyShadow: Color,
     /** 候選列的分隔線。 */
     val divider: Color,
@@ -45,13 +61,42 @@ data class KeyboardColors(
     val preview: Color,
     /** 漸變主題的底色，鋪滿整個鍵盤；這時 background 是漸變最上面的顏色。純色主題是 null。 */
     val gradient: KeyboardGradient? = null,
+    /** 品牌與自訂主題的專屬繪製風格。 */
+    val style: KeyboardThemeStyle = KeyboardThemeStyle.Standard,
+    /** 按鍵鍵面外框色；null 表示不畫外框。 */
+    val keyBorder: Color? = null,
+    /** 按鍵鍵面外框闊度。 */
+    val keyBorderWidth: Dp = 0.dp,
+    /** 按鍵底部陰影厚度（一般主題 1dp，飛豬貼紙 2dp 立體感）。 */
+    val keyShadowDepth: Dp = 1.dp,
+    /** 空白鍵專屬底色（例如飛豬貼紙粉紅、雲海透明窗）；null 時跟隨 key。 */
+    val spaceKeyColor: Color? = null,
+    /** Enter 鍵專屬底色（例如飛豬貼紙披風紅、雲海青綠）；null 時跟隨 functionKey。 */
+    val enterKeyColor: Color? = null,
+    /** Enter 鍵專屬圖示色；null 時跟隨 label。 */
+    val onEnterKey: Color? = null,
+    /** Emoji 鍵專屬底色（例如飛豬貼紙淺粉）；null 時跟隨 functionKey。 */
+    val emojiKeyColor: Color? = null,
+    /** 候選列專屬柔光半透明底層，讓底圖主題的候選字保持高對比；null 表示透明透出鍵盤底色。 */
+    val barBackground: Color? = null,
+    /** 全鍵盤插畫底圖資源（例如飛豬雲海日夜底圖）；null 表示不用圖片資源。 */
+    @DrawableRes val backgroundRes: Int? = null,
+    /** 重複平鋪底板暗紋資源（例如飛豬貼紙畫紙塗鴉）；null 表示不用暗紋。 */
+    @DrawableRes val patternRes: Int? = null,
+    /** 使用者自選的相片底圖（只限 CustomPhoto 主題）。 */
+    val customBackground: ImageBitmap? = null,
+    /** 使用者相片底部 15% 的平均相對亮度，用來決定底部導航列圖示深淺。 */
+    val customBottomLuminance: Float? = null,
 ) {
     /**
      * 鍵盤底部導航列的圖示（收起鍵盤、切換輸入法等）用深色：鍵盤最底的底色夠淺，深色圖示比白色的對比高。
-     * 漸變主題看最後一個色位，因為漸變由上到下或由左上到右下。
+     * 自訂相片主題按相片底部亮度判斷；漸變主題看最後一個色位。
      */
     val darkNavigationIcons: Boolean
-        get() = (gradient?.colors?.last() ?: background).luminance() > DARK_ICON_LUMINANCE
+        get() = when {
+            customBackground != null && customBottomLuminance != null -> customBottomLuminance > DARK_ICON_LUMINANCE
+            else -> (gradient?.colors?.last() ?: background).luminance() > DARK_ICON_LUMINANCE
+        }
 }
 
 /** WCAG 的相對亮度高過這個值，黑色比白色的對比高。 */
@@ -1105,9 +1150,270 @@ private val MorandiPalette = ThemePalette(
         preview = Color(0xFF474A48),
     ),
 )
+private val JetPiggyStickerPalette = ThemePalette(
+    light = KeyboardColors(
+        background = Color(0xFFF7F3E8),
+        key = Color(0xFFFFFFFF),
+        functionKey = Color(0xFFEAE2D3),
+        pressedKey = Color(0xFFFFF0CE),
+        label = Color(0xFF161616),
+        secondaryLabel = Color(0xFF575046),
+        remembered = Color(0xFF165420),
+        rememberedChip = Color(0xFFCFECCB),
+        rememberedChipMarked = Color(0xFFB5DBB1),
+        keyShadow = Color(0xFF161616),
+        divider = Color(0xFF161616),
+        accent = Color(0xFF266DD3),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xFFCBE6FF),
+        onAccentSoft = Color(0xFF161616),
+        preview = Color(0xFFFFFFFF),
+        style = KeyboardThemeStyle.JetPiggySticker,
+        keyBorder = Color(0xFF161616),
+        keyBorderWidth = 1.5.dp,
+        keyShadowDepth = 2.dp,
+        spaceKeyColor = Color(0xFFF3A6A4),
+        enterKeyColor = Color(0xFFE3312D),
+        onEnterKey = Color(0xFFFFFFFF),
+        emojiKeyColor = Color(0xFFFCE4E3),
+        barBackground = Color(0xE0F7F3E8),
+        patternRes = R.drawable.brand_kb_doodle_tile,
+    ),
+    dark = KeyboardColors(
+        background = Color(0xFF181A1F),
+        key = Color(0xFF2B2E36),
+        functionKey = Color(0xFF21242B),
+        pressedKey = Color(0xFF3E434F),
+        label = Color(0xFFF4F6FA),
+        secondaryLabel = Color(0xFFB4BCC8),
+        remembered = Color(0xFF8FD994),
+        rememberedChip = Color(0xFF1C3620),
+        rememberedChipMarked = Color(0xFF284A2D),
+        keyShadow = Color(0xFF060709),
+        divider = Color(0xFF2C3038),
+        accent = Color(0xFF3B82E6),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xFF244A7A),
+        onAccentSoft = Color(0xFFD8EEFF),
+        preview = Color(0xFF3E434F),
+        style = KeyboardThemeStyle.JetPiggySticker,
+        keyBorder = Color(0xFF0A0B0E),
+        keyBorderWidth = 1.5.dp,
+        keyShadowDepth = 2.dp,
+        spaceKeyColor = Color(0xFFE69694),
+        enterKeyColor = Color(0xFFD9302C),
+        onEnterKey = Color(0xFFFFFFFF),
+        emojiKeyColor = Color(0xFFF7D5D4),
+    ),
+)
+
+private val JetPiggyCloudSeaPalette = ThemePalette(
+    light = KeyboardColors(
+        background = Color(0xFF9BE6DE),
+        key = Color(0xD6FFFFFF),
+        functionKey = Color(0xCCE0F0F8),
+        pressedKey = Color(0xE6BFE3EE),
+        label = Color(0xFF14202B),
+        secondaryLabel = Color(0xFF354959),
+        remembered = Color(0xFF145926),
+        rememberedChip = Color(0xD9CDF2DA),
+        rememberedChipMarked = Color(0xE6B1DFC2),
+        keyShadow = Color(0x3D19374E),
+        divider = Color(0x80FFFFFF),
+        accent = Color(0xFF1F66B8),
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xE0CBE6FF),
+        onAccentSoft = Color(0xFF143A6B),
+        preview = Color(0xFFF8FCFF),
+        gradient = KeyboardGradient(180f, listOf(Color(0xFF9BE6DE), Color(0xFFC5E5FC), Color(0xFFF6F1E4))),
+        style = KeyboardThemeStyle.JetPiggyCloudSea,
+        keyBorder = Color(0xEBFFFFFF),
+        keyBorderWidth = 1.dp,
+        spaceKeyColor = Color(0x9EFFFFFF),
+        enterKeyColor = Color(0xEB2EB8A6),
+        onEnterKey = Color(0xFFFFFFFF),
+        barBackground = Color(0x94FFFFFF),
+        backgroundRes = R.drawable.brand_kb_day_cloudsea,
+    ),
+    dark = KeyboardColors(
+        background = Color(0xFF141D2B),
+        key = Color(0xBD202B3E),
+        functionKey = Color(0xC7172030),
+        pressedKey = Color(0xD9334663),
+        label = Color(0xFFF2F6FC),
+        secondaryLabel = Color(0xFFBAC8DC),
+        remembered = Color(0xFF95E2A4),
+        rememberedChip = Color(0xD91E442C),
+        rememberedChipMarked = Color(0xE62B5C3D),
+        keyShadow = Color(0x73000000),
+        divider = Color(0x2EFFFFFF),
+        accent = Color(0xFF5DA6E8),
+        onAccent = Color(0xFF0A1424),
+        accentSoft = Color(0xD92B4568),
+        onAccentSoft = Color(0xFFD8ECFF),
+        preview = Color(0xFF2D3C54),
+        gradient = KeyboardGradient(180f, listOf(Color(0xFF141D2B), Color(0xFF1C293D), Color(0xFF233247))),
+        style = KeyboardThemeStyle.JetPiggyCloudSea,
+        keyBorder = Color(0x26FFFFFF),
+        keyBorderWidth = 1.dp,
+        spaceKeyColor = Color(0x52202B3E),
+        enterKeyColor = Color(0xDB5DA6E8),
+        onEnterKey = Color(0xFF0A1424),
+        barBackground = Color(0x8A0F1622),
+        backgroundRes = R.drawable.brand_kb_night_starflight,
+    ),
+)
+
+private val CustomPhotoFallbackLight = KeyboardGradient(180f, listOf(Color(0xFFD9F3EE), Color(0xFFF7F3E8)))
+private val CustomPhotoFallbackDark = KeyboardGradient(180f, listOf(Color(0xFF1B2733), Color(0xFF12171F)))
+
+/** 自訂相片主題的 8 款鍵帽配色，確保每款色調配高對比文字。 */
+internal fun CustomKeycapColor.swatchColor(dark: Boolean): Color = when (this) {
+    CustomKeycapColor.Auto -> if (dark) Color(0xFF2C313C) else Color(0xFFFFFFFF)
+    CustomKeycapColor.White -> Color(0xFFFFFFFF)
+    CustomKeycapColor.Charcoal -> Color(0xFF232730)
+    CustomKeycapColor.PiggyPink -> Color(0xFFFFDCE0)
+    CustomKeycapColor.SkyBlue -> Color(0xFFD6ECFF)
+    CustomKeycapColor.MintTeal -> Color(0xFFD2F3EC)
+    CustomKeycapColor.MilkTea -> Color(0xFFF7E9D7)
+    CustomKeycapColor.Lavender -> Color(0xFFE9DDFB)
+}
+
+/** 組合自訂相片主題的顏色：按鍵帽顏色與不透明度調校，並套用使用者所選的相片底圖。 */
+internal fun customPhotoColors(
+    dark: Boolean,
+    keycapColor: CustomKeycapColor = CustomKeycapColor.Auto,
+    opacityPercent: Int = CustomKeycapOpacity.DEFAULT,
+    photo: CustomBackgroundState = CustomBackgroundState(),
+): KeyboardColors {
+    val resolved = if (keycapColor == CustomKeycapColor.Auto) {
+        if (dark) CustomKeycapColor.Charcoal else CustomKeycapColor.White
+    } else {
+        keycapColor
+    }
+    val keyAlpha = (opacityPercent.coerceIn(CustomKeycapOpacity.MIN, CustomKeycapOpacity.MAX) / 100f)
+    val fnAlpha = (keyAlpha + 0.05f).coerceAtMost(0.96f)
+    val spaceAlpha = (keyAlpha - 0.28f).coerceAtLeast(0.28f)
+    val fallbackGradient = if (dark) CustomPhotoFallbackDark else CustomPhotoFallbackLight
+    val bgBase = fallbackGradient.colors.first()
+
+    val isDarkKeycap = resolved == CustomKeycapColor.Charcoal
+    if (isDarkKeycap) {
+        val base = Color(0xFF232730)
+        val fnBase = Color(0xFF181C24)
+        return KeyboardColors(
+            background = bgBase,
+            key = base.copy(alpha = keyAlpha),
+            functionKey = fnBase.copy(alpha = fnAlpha),
+            pressedKey = Color(0xFF3E4554).copy(alpha = (keyAlpha + 0.12f).coerceAtMost(0.96f)),
+            label = Color(0xFFF4F6FA),
+            secondaryLabel = Color(0xFFBCC4D1),
+            remembered = Color(0xFF91DF9A),
+            rememberedChip = Color(0xDF1D3B23),
+            rememberedChipMarked = Color(0xEB2A5132),
+            keyShadow = Color(0x73000000),
+            divider = Color(0x33FFFFFF),
+            accent = Color(0xFF5DA6E8),
+            onAccent = Color(0xFF0A1424),
+            accentSoft = Color(0xDE274264),
+            onAccentSoft = Color(0xFFD8ECFF),
+            preview = Color(0xFF323742),
+            gradient = fallbackGradient,
+            style = KeyboardThemeStyle.CustomPhoto,
+            keyBorder = Color(0x29FFFFFF),
+            keyBorderWidth = 1.dp,
+            spaceKeyColor = base.copy(alpha = spaceAlpha),
+            enterKeyColor = Color(0xE02EB8A6),
+            onEnterKey = Color(0xFF0B2320),
+            barBackground = Color(0xA6141820),
+            customBackground = photo.bitmap,
+            customBottomLuminance = photo.bottomLuminance,
+        )
+    }
+
+    val (keyRgb, fnRgb, pressRgb, labelCol, secCol, accentCol, enterCol) = when (resolved) {
+        CustomKeycapColor.PiggyPink -> TintSpec(
+            Color(0xFFFFDFE3), Color(0xFFF5C9CE), Color(0xFFEBACB4),
+            Color(0xFF2B1418), Color(0xFF59343B), Color(0xFFC2384C), Color(0xEBDF5A68),
+        )
+        CustomKeycapColor.SkyBlue -> TintSpec(
+            Color(0xFFDCEEFF), Color(0xFFC4E1FA), Color(0xFFA6D0F5),
+            Color(0xFF102438), Color(0xFF354F69), Color(0xFF1D62B5), Color(0xEB2F7BD6),
+        )
+        CustomKeycapColor.MintTeal -> TintSpec(
+            Color(0xFFD7F4EF), Color(0xFFBEE9E1), Color(0xFF9FDAD0),
+            Color(0xFF0D2C28), Color(0xFF2B544E), Color(0xFF127A6C), Color(0xEB25A897),
+        )
+        CustomKeycapColor.MilkTea -> TintSpec(
+            Color(0xFFF8ECE0), Color(0xFFEBD9C5), Color(0xFFDBC2A7),
+            Color(0xFF2A1F16), Color(0xFF594738), Color(0xFF7D4B2A), Color(0xEB8D5836),
+        )
+        CustomKeycapColor.Lavender -> TintSpec(
+            Color(0xFFECE2FA), Color(0xFFDCCDF2), Color(0xFFC7B2E8),
+            Color(0xFF241736), Color(0xFF4F3E66), Color(0xFF6747AD), Color(0xEB7B58C2),
+        )
+        else -> TintSpec(
+            Color(0xFFFFFFFF), Color(0xFFEBEFF4), Color(0xFFD4DBE3),
+            Color(0xFF18191C), Color(0xFF4A4E57), Color(0xFF1E66B8), Color(0xEB2EB8A6),
+        )
+    }
+    return KeyboardColors(
+        background = bgBase,
+        key = keyRgb.copy(alpha = keyAlpha),
+        functionKey = fnRgb.copy(alpha = fnAlpha),
+        pressedKey = pressRgb.copy(alpha = (keyAlpha + 0.12f).coerceAtMost(0.96f)),
+        label = labelCol,
+        secondaryLabel = secCol,
+        remembered = Color(0xFF145926),
+        rememberedChip = Color(0xE0CDF2DA),
+        rememberedChipMarked = Color(0xECB0DFC1),
+        keyShadow = Color(0x40000000),
+        divider = Color(0x40000000),
+        accent = accentCol,
+        onAccent = Color(0xFFFFFFFF),
+        accentSoft = Color(0xE6D4E5FA),
+        onAccentSoft = Color(0xFF143C70),
+        preview = keyRgb,
+        gradient = fallbackGradient,
+        style = KeyboardThemeStyle.CustomPhoto,
+        keyBorder = Color(0xD9FFFFFF),
+        keyBorderWidth = 1.dp,
+        spaceKeyColor = keyRgb.copy(alpha = spaceAlpha),
+        enterKeyColor = enterCol,
+        onEnterKey = Color(0xFFFFFFFF),
+        barBackground = keyRgb.copy(alpha = 0.78f),
+        customBackground = photo.bitmap,
+        customBottomLuminance = photo.bottomLuminance,
+    )
+}
+
+private data class TintSpec(
+    val key: Color,
+    val fn: Color,
+    val pressed: Color,
+    val label: Color,
+    val secondary: Color,
+    val accent: Color,
+    val enter: Color,
+)
+
+/** 根據完整鍵盤外觀設定（包括自訂相片的鍵帽配色與不透明度）取得顏色。 */
+internal fun KeyboardSettings.colors(
+    dark: Boolean,
+    photo: CustomBackgroundState = CustomBackgroundState(),
+): KeyboardColors = if (theme == KeyboardTheme.CustomPhoto) {
+    customPhotoColors(dark, customKeycapColor, customKeycapOpacity, photo)
+} else {
+    theme.colors(dark)
+}
+
 /** theme 的淺色或深色那組顏色。 */
 internal fun KeyboardTheme.colors(dark: Boolean): KeyboardColors {
+    if (this == KeyboardTheme.CustomPhoto) return customPhotoColors(dark)
     val palette = when (this) {
+        KeyboardTheme.JetPiggySticker -> JetPiggyStickerPalette
+        KeyboardTheme.JetPiggyCloudSea -> JetPiggyCloudSeaPalette
+        KeyboardTheme.CustomPhoto -> error("handled above")
         KeyboardTheme.Default -> DefaultPalette
         KeyboardTheme.MilkTea -> MilkTeaPalette
         KeyboardTheme.Tram -> TramPalette

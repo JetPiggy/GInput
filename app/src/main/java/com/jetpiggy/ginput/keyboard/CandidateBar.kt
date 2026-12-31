@@ -2,6 +2,7 @@ package com.jetpiggy.ginput.keyboard
 
 import android.view.View
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -48,8 +51,10 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -112,6 +117,8 @@ internal fun CandidateBar(
     menu: BarMenu?,
     prompt: BarPrompt?,
     gridOpen: Boolean,
+    /** 逐字點按改字面板已打開：候選列顯示整句逐字可點按條，右邊有寫入和關閉按鈕。 */
+    fixPanelOpen: Boolean = false,
     /** 手機橫向版面按了工具鍵：暫時顯示工具列，組字不變。 */
     toolsOpen: Boolean,
     /** 手機橫向版面開着數字行時：空閒時顯示數字，取代工具列。 */
@@ -137,25 +144,39 @@ internal fun CandidateBar(
     onPrompt: (BarPrompt) -> Unit,
     onClosePrompt: () -> Unit,
     onToggleGrid: () -> Unit,
+    /** 按候選列的改字按鈕：打開逐字點按改字面板。 */
+    onOpenFixPanel: () -> Unit = {},
     onOpenClipboard: () -> Unit,
     onOpenHandwriting: () -> Unit,
     onPickHandwriting: (String) -> Unit,
     onOpenCloudTool: (CloudTool) -> Unit,
-    /** 長按工具列的「設定」：打開調整高度模式。 */
+    /** 手機橫向分體時，按中縫頂部的工具鍵展開工具列，以及按工具列右邊的 ✕ 收起。 */
+    onToggleTools: () -> Unit = {},
+    onCloseTools: () -> Unit = {},
+    /** 長按工具列的「設定」（或工具鍵）：打開調整高度模式。 */
     onAdjustHeight: () -> Unit,
 ) {
     val hidePx = with(LocalDensity.current) { HideSwipeDistance.toPx() }
     val currentOnKey by rememberUpdatedState(onKey)
     val view = LocalView.current
     val feedback by rememberUpdatedState(LocalKeyFeedback.current)
-    // 改字：長按整句候選後揀中的是第幾個字（手指未放）；開了 TalkBack 的話，改為逐個字列出讓使用者按。
-    var choosing by remember(state.composition) { mutableStateOf<Int?>(null) }
-    var choosingByTap by remember(state) { mutableStateOf(false) }
+    // 改字：長按整句候選後揀中的是哪一條整句的第幾個字（手指未放）；開了 TalkBack 的話，改為逐個字列出讓使用者按。
+    var choosing by remember(state.composition) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var choosingByTap by remember(state) { mutableStateOf<Int?>(null) }
     val fix = state.characterFix
+    val sentences = remember(state.candidates) { state.candidates.filter { it.sentence && it.parts.isNotEmpty() } }
+    val showPeekingPiggy = colors.style == KeyboardThemeStyle.JetPiggyCloudSea &&
+        colors.darkNavigationIcons &&
+        prompt == null && menu == null && handwritingCandidates.isEmpty() &&
+        !toolsOpen && !fixPanelOpen && !gridOpen && fix == null &&
+        choosing == null && choosingByTap == null &&
+        state.composition.isNotEmpty() && state.candidates.isNotEmpty() &&
+        state.candidates.sumOf { it.text.length } <= 14
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(LocalKeyboardDimensions.current.barHeight),
+            .height(LocalKeyboardDimensions.current.barHeight)
+            .then(if (colors.barBackground != null) Modifier.background(colors.barBackground, KeyShape) else Modifier),
     ) {
         Row(
             modifier = Modifier
@@ -248,7 +269,35 @@ internal fun CandidateBar(
                         }
                     }
                 }
-                toolsOpen -> Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                toolsOpen -> {
+                    Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
+                    // 手機橫向分體時沒有左側欄的工具鍵，在工具列最右邊放 ✕ 收起回數字。
+                    if (splitGapPercent != null) CloseButton(colors, onCloseTools)
+                }
+                state.composition.isNotEmpty() && fixPanelOpen && fix != null -> {
+                    val sentenceText = fix.sentence.joinToString("") { it.text }
+                    val selectedIndex = fix.sentence.indexOf(fix.part).takeIf { it >= 0 }
+                    SentencePartsStrip(
+                        parts = fix.sentence,
+                        composition = state.composition,
+                        chosen = selectedIndex,
+                        colors = colors,
+                        onPick = { index -> onKey(KeyAction.StartCharacterFix(index)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    BarButton(
+                        icon = R.drawable.ic_check,
+                        description = stringResource(R.string.fix_commit, sentenceText),
+                        colors = colors,
+                        iconSize = 22.dp,
+                        tint = colors.accent,
+                    ) {
+                        onKey(KeyAction.PickCandidate(sentenceText))
+                    }
+                    CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
+                }
                 state.composition.isNotEmpty() && gridOpen -> {
                     val radicalText = if (radicals) "  " + state.composition.map(::cangjieRadical).joinToString("") else ""
                     Text(
@@ -259,23 +308,58 @@ internal fun CandidateBar(
                             .weight(1f)
                             .padding(horizontal = 12.dp),
                     )
+                    if (fix == null && sentences.isNotEmpty()) {
+                        BarButton(R.drawable.ic_edit, stringResource(R.string.fix_character), colors, iconSize = 20.dp, onTap = onOpenFixPanel)
+                    }
                     BarButton(R.drawable.ic_keyboard_arrow_up, stringResource(R.string.bar_hide_all), colors, onTap = onToggleGrid)
                 }
-                // 改字：揀中了整句候選的一個字，列出可以換上的字，原本的字加框。
+                // 改字（單行快改）：揀中了整句候選的一個字，列出用同一段字母的字，以及改拆碼長的選項。
+                // 把短單碼改拆（例如把雙碼切回單碼「一」「日」「月」）放最前分隔線左邊，免得被後面十幾個重碼字擠到螢幕外。
                 fix != null -> {
+                    val currentLength = fix.part.end - fix.part.start
+                    val (leadingResegment, trailingResegment) = fix.resegment.partition {
+                        currentLength > 1 && it.code.length == 1 && it.choices.size <= 2
+                    }
                     ItemsRow(resetKey = fix) {
+                        for (group in leadingResegment) {
+                            items(group.choices) { choice ->
+                                BarItem(
+                                    text = choice.text,
+                                    colors = colors,
+                                    remembered = choice.remembered,
+                                    subtitle = group.code,
+                                ) {
+                                    onKey(KeyAction.FixCharacter(choice.text, choice.codeLength))
+                                }
+                            }
+                            item { BarDivider(colors) }
+                        }
                         items(fix.choices) { choice ->
                             BarItem(
                                 text = choice.text,
                                 colors = colors,
                                 remembered = choice.remembered,
-                                framed = choice.text == fix.part.text,
+                                framed = choice.text == fix.part.text && choice.codeLength == currentLength,
                             ) {
-                                onKey(KeyAction.FixCharacter(choice.text))
+                                onKey(KeyAction.FixCharacter(choice.text, choice.codeLength))
+                            }
+                        }
+                        for (group in trailingResegment) {
+                            item { BarDivider(colors) }
+                            items(group.choices.take(RESEGMENT_BAR_LIMIT)) { choice ->
+                                BarItem(
+                                    text = choice.text,
+                                    colors = colors,
+                                    remembered = choice.remembered,
+                                    subtitle = group.code,
+                                ) {
+                                    onKey(KeyAction.FixCharacter(choice.text, choice.codeLength))
+                                }
                             }
                         }
                     }
-                    if (fix.choices.size > CANDIDATE_GRID_THRESHOLD) {
+                    val totalChoices = fix.choices.size + fix.resegment.sumOf { it.choices.size }
+                    if (totalChoices > CANDIDATE_GRID_THRESHOLD || trailingResegment.any { it.choices.size > RESEGMENT_BAR_LIMIT }) {
                         BarButton(R.drawable.ic_keyboard_arrow_down, stringResource(R.string.bar_show_all), colors, onTap = onToggleGrid)
                     }
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
@@ -286,6 +370,7 @@ internal fun CandidateBar(
                     ItemsRow(resetKey = state.composition) {
                         itemsIndexed(state.candidates) { index, candidate ->
                             val parts = candidate.parts
+                            val sentenceIndex = if (candidate.sentence && parts.isNotEmpty()) sentences.indexOf(candidate) else -1
                             BarItem(
                                 text = candidate.text,
                                 colors = colors,
@@ -294,10 +379,10 @@ internal fun CandidateBar(
                                 onLongPress = when {
                                     candidate.remembered -> ({ onPrompt(BarPrompt.Forget(candidate.text)) })
                                     // 整句候選：TalkBack 的長按改為逐個字列出；用手指的話由 onLongPressSlide 跟着手指揀字。
-                                    parts.isNotEmpty() -> ({ choosingByTap = true })
+                                    sentenceIndex >= 0 -> ({ choosingByTap = sentenceIndex })
                                     else -> null
                                 },
-                                onLongPressSlide = if (parts.isEmpty()) {
+                                onLongPressSlide = if (sentenceIndex < 0) {
                                     null
                                 } else {
                                     { down ->
@@ -306,16 +391,16 @@ internal fun CandidateBar(
                                             count = parts.size,
                                             view = view,
                                             feedback = feedback,
-                                            onMove = { choosing = it },
+                                            onMove = { choosing = sentenceIndex to it },
                                             onRelease = {
                                                 choosing = null
-                                                onKey(KeyAction.StartCharacterFix(it))
+                                                onKey(KeyAction.StartCharacterFix(it, sentenceIndex))
                                             },
                                             onCancel = { choosing = null },
                                         )
                                     }
                                 },
-                                longPressLabel = if (parts.isNotEmpty()) fixLabel else forgetLabel,
+                                longPressLabel = if (sentenceIndex >= 0) fixLabel else forgetLabel,
                             ) {
                                 onKey(KeyAction.PickCandidate(candidate.text))
                             }
@@ -334,6 +419,9 @@ internal fun CandidateBar(
                         items(state.englishSuggestions) { word ->
                             BarItem(word, colors, english = true) { onKey(KeyAction.PickEnglish(word)) }
                         }
+                    }
+                    if (sentences.isNotEmpty()) {
+                        BarButton(R.drawable.ic_edit, fixLabel, colors, iconSize = 20.dp, onTap = onOpenFixPanel)
                     }
                     if (state.candidates.size > CANDIDATE_GRID_THRESHOLD) {
                         BarButton(R.drawable.ic_keyboard_arrow_down, stringResource(R.string.bar_show_all), colors, onTap = onToggleGrid)
@@ -365,7 +453,7 @@ internal fun CandidateBar(
                     }
                     CloseButton(colors) { onKey(KeyAction.DismissFollowUps) }
                 }
-                digits -> BarDigits(colors, splitGapPercent, onKey)
+                digits -> BarDigits(colors, splitGapPercent, settingsBadge, onKey, onToggleTools, onAdjustHeight)
                 else -> {
                     Toolbar(colors, cloudTools, handwritingTool, settingsBadge, onKey, onOpenClipboard, onOpenHandwriting, onOpenCloudTool, onAdjustHeight)
                     // 語音輸入在最右邊，和 ✕ ▼ 一樣只有圖示，不擠走其他按鈕的文字；手機橫向版面在右側欄。
@@ -377,23 +465,38 @@ internal fun CandidateBar(
                 }
             }
         }
+        if (showPeekingPiggy) {
+            val trailingButtons = (if (sentences.isNotEmpty()) 1 else 0) +
+                (if (state.candidates.size > CANDIDATE_GRID_THRESHOLD) 1 else 0)
+            Image(
+                painter = painterResource(R.drawable.brand_kb_peeking),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = (trailingButtons * 44 + 8).dp)
+                    .height((LocalKeyboardDimensions.current.barHeight - 4.dp).coerceAtLeast(28.dp)),
+            )
+        }
         // 揀字時鋪在候選列上面。下面的候選字要留着：長按的手指仍然由整句候選跟着。
-        val parts = state.candidates.firstOrNull { it.sentence }?.parts.orEmpty()
-        if (parts.isNotEmpty() && (choosing != null || choosingByTap)) {
+        val overlaySentenceIndex = choosing?.first ?: choosingByTap
+        val parts = overlaySentenceIndex?.let { sentences.getOrNull(it)?.parts }.orEmpty()
+        if (parts.isNotEmpty() && (choosing != null || choosingByTap != null)) {
             SentenceParts(
                 parts = parts,
                 composition = state.composition,
-                chosen = choosing,
+                chosen = choosing?.second,
                 colors = colors,
-                onPick = if (choosingByTap) {
+                onPick = if (choosingByTap != null) {
                     { index ->
-                        choosingByTap = false
-                        onKey(KeyAction.StartCharacterFix(index))
+                        val targetSentence = choosingByTap
+                        choosingByTap = null
+                        onKey(KeyAction.StartCharacterFix(index, targetSentence))
                     }
                 } else {
                     null
                 },
-                onClose = { choosingByTap = false },
+                onClose = { choosingByTap = null },
             )
         }
     }
@@ -449,6 +552,86 @@ private suspend fun AwaitPointerEventScope.followFixSlide(
     }
 }
 
+/** 單行快改模式裏，每個改拆碼長組別最多先列幾個字（完整列表可在候選字格看）。 */
+private const val RESEGMENT_BAR_LIMIT = 4
+
+/** 逐字點按改字條：可左右捲動，每個字下面顯示它用的字母，揀中的字以底色標示。 */
+@Composable
+private fun SentencePartsStrip(
+    parts: List<SentencePart>,
+    composition: String,
+    chosen: Int?,
+    colors: KeyboardColors,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dimensions = LocalKeyboardDimensions.current
+    val listState = rememberLazyListState()
+    LaunchedEffect(chosen, parts.size) {
+        if (chosen != null && chosen in parts.indices) listState.animateScrollToItem(chosen)
+    }
+    LazyRow(
+        state = listState,
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (listState.canScrollForward) {
+                    val fade = FadeWidth.toPx()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(Color.Black, Color.Transparent),
+                            startX = size.width - fade,
+                            endX = size.width,
+                        ),
+                        topLeft = Offset(size.width - fade, 0f),
+                        size = Size(fade, size.height),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(parts) { index, part ->
+            val letters = composition.safeSlice(part.start, part.end)
+            val selected = index == chosen
+            PressableBox(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp),
+                color = if (selected) colors.accentSoft else Color.Transparent,
+                pressedColor = colors.pressedKey,
+                description = stringResource(R.string.fix_part, part.text, letters),
+                stateDescription = if (selected) stringResource(R.string.state_selected) else null,
+                onTap = { onPick(index) },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = part.text,
+                        color = if (selected) colors.onAccentSoft else colors.label,
+                        style = tightText(dimensions.candidateSize),
+                        modifier = Modifier.offset(y = -PartLettersRoom / 2),
+                    )
+                    Text(
+                        text = letters,
+                        color = if (selected) colors.onAccentSoft else colors.secondaryLabel,
+                        style = tightText(PartLettersSize),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 3.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * 改字揀字時鋪在候選列上面：只留下整句，字距拉闊，揀中的字（chosen）加底色，下面寫它用了的字母。
  * onPick 不是 null 的話（開了 TalkBack），每個字都寫出字母、都可以按，最右邊另有 ✕。
@@ -477,7 +660,7 @@ private fun SentenceParts(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             parts.forEachIndexed { index, part ->
-                val letters = composition.substring(part.start, part.end)
+                val letters = composition.safeSlice(part.start, part.end)
                 val selected = index == chosen
                 // 滑動揀字時只有揀中的字寫出字母；其餘的照樣留位，字不會上下跳。
                 val lettersColor = when {
@@ -535,6 +718,12 @@ private fun SentenceParts(
         }
         if (onPick != null) CloseButton(colors, onClose)
     }
+}
+
+private fun String.safeSlice(start: Int, end: Int): String {
+    val from = start.coerceIn(0, length)
+    val to = end.coerceIn(from, length)
+    return substring(from, to)
 }
 
 /** 改字揀字時，每個字下面寫它用了的字母的字級，和字向上移開讓出的高度。 */
@@ -621,9 +810,16 @@ private fun RowScope.Toolbar(
     }
 }
 
-/** 手機橫向版面候選列空閒時的數字 1–0，取代工具列；樣子和字母鍵一樣，分體時跟着拆成左 1–5、右 6–0。 */
+/** 手機橫向版面候選列空閒時的數字 1–0，取代工具列；分體時按 5.5 格統一網格拆成左 1–5、右 6–0，中縫放工具鍵。 */
 @Composable
-private fun RowScope.BarDigits(colors: KeyboardColors, splitGapPercent: Int?, onKey: (KeyAction) -> Unit) {
+private fun RowScope.BarDigits(
+    colors: KeyboardColors,
+    splitGapPercent: Int?,
+    settingsBadge: Boolean,
+    onKey: (KeyAction) -> Unit,
+    onToggleTools: () -> Unit,
+    onAdjustHeight: () -> Unit,
+) {
     val dimensions = LocalKeyboardDimensions.current
     @Composable
     fun RowScope.digitKeys(digits: String) {
@@ -641,8 +837,25 @@ private fun RowScope.BarDigits(colors: KeyboardColors, splitGapPercent: Int?, on
             SplitKeyRow(
                 gapPercent = splitGapPercent,
                 height = dimensions.barHeight,
-                left = { digitKeys("12345") },
-                right = { digitKeys("67890") },
+                middle = {
+                    MiddleGapButton(
+                        icon = R.drawable.ic_grid_view,
+                        description = stringResource(if (settingsBadge) R.string.side_tools_badge else R.string.side_tools),
+                        colors = colors,
+                        badge = settingsBadge,
+                        onLongPress = onAdjustHeight,
+                        longPressLabel = stringResource(R.string.toolbar_adjust_height),
+                        onTap = onToggleTools,
+                    )
+                },
+                left = {
+                    digitKeys("12345")
+                    Spacer(Modifier.weight(0.5f))
+                },
+                right = {
+                    Spacer(Modifier.weight(0.5f))
+                    digitKeys("67890")
+                },
             )
         }
     }
@@ -755,6 +968,7 @@ internal fun BarItem(
     english: Boolean = false,
     remembered: Boolean = false,
     framed: Boolean = false,
+    subtitle: String? = null,
     onLongPress: (() -> Unit)? = null,
     onLongPressSlide: (suspend AwaitPointerEventScope.(down: PointerInputChange) -> Unit)? = null,
     longPressLabel: String? = null,
@@ -773,19 +987,43 @@ internal fun BarItem(
             .then(if (framed) Modifier.border(1.dp, colors.secondaryLabel, KeyShape) else Modifier),
         color = colors.candidateBackground(remembered, marked, plain = Color.Transparent),
         pressedColor = colors.pressedKey,
-        description = text,
+        description = if (subtitle != null) stringResource(R.string.fix_part, text, subtitle) else text,
         onTap = onTap,
         onLongPress = onLongPress,
         onLongPressSlide = onLongPressSlide,
         longPressLabel = if (onLongPress != null) longPressLabel else null,
         stateDescription = states.joinToString(", ").ifEmpty { null },
     ) {
-        Text(
-            text = text,
-            color = if (remembered) colors.remembered else colors.label,
-            fontSize = if (english) dimensions.englishSize else dimensions.candidateSize,
-            modifier = Modifier.padding(horizontal = CandidatePadding),
-        )
+        if (subtitle != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = CandidatePadding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = text,
+                    color = if (remembered) colors.remembered else colors.label,
+                    style = tightText(dimensions.candidateSize),
+                    modifier = Modifier.offset(y = -PartLettersRoom / 2),
+                )
+                Text(
+                    text = subtitle,
+                    color = colors.secondaryLabel,
+                    style = tightText(PartLettersSize),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 1.dp),
+                )
+            }
+        } else {
+            Text(
+                text = text,
+                color = if (remembered) colors.remembered else colors.label,
+                fontSize = if (english) dimensions.englishSize else dimensions.candidateSize,
+                modifier = Modifier.padding(horizontal = CandidatePadding),
+            )
+        }
     }
 }
 
@@ -807,6 +1045,7 @@ private fun BarButton(
     description: String,
     colors: KeyboardColors,
     iconSize: Dp = 24.dp,
+    tint: Color = colors.secondaryLabel,
     onTap: () -> Unit,
 ) {
     PressableBox(
@@ -819,7 +1058,7 @@ private fun BarButton(
         description = description,
         onTap = onTap,
     ) {
-        KeyIcon(icon, colors.secondaryLabel, size = iconSize)
+        KeyIcon(icon, tint, size = iconSize)
     }
 }
 

@@ -26,18 +26,33 @@
     <string name="setup_default_button">Choose keyboard</string>
     <string name="setup_default_done">GInput is your current keyboard.</string>
 
-    <string name="setup_scheme_title">How do you type Chinese?</string>
-    <string name="setup_scheme_body">You can turn on the others later in Settings and use them together.</string>
+    <string name="setup_scheme_title">Input methods &amp; continuous typing</string>
+    <string name="setup_scheme_body">You can turn on more than one (for example Quick + Jyutping so you can type Jyutping whenever you forget a code, without switching). Keep at least one enabled.</string>
+    <string name="setup_style_title">Typing style &amp; look</string>
+    <string name="setup_style_body">Pick how the space bar behaves, how keys are labelled and a theme. You can change any of these later in Settings.</string>
+    <string name="setup_themes_title">Featured themes</string>
+    <string name="setup_themes_hint">26 themes are available anytime in Settings</string>
 
     <string name="setup_stats_title">Usage statistics</string>
     <string name="setup_stats_body">GInput sends anonymous counts of which features are used, to help us improve it. They never include anything you type and contain no identifiers. If you’d rather not share them, turn this off here, or later in Settings.</string>
     <string name="setup_stats_switch">Share usage statistics</string>
 
-    <string name="setup_try_title">Try typing</string>
-    <string name="setup_try_quick">Type hi, then pick 我 in the candidate bar. For English, just type and press space.</string>
-    <string name="setup_try_cangjie">Type hqi, then pick 我 in the candidate bar. For English, just type and press space.</string>
-    <string name="setup_try_jyutping">Type ngo, then pick 我 in the candidate bar; neihou gives 你好. For English, just type and press space.</string>
+    <string name="setup_try_title">Try typing &amp; tips</string>
+    <string name="setup_try_quick">Try typing hi and picking 我 from the candidate bar. Type English as usual.</string>
+    <string name="setup_try_quick_continuous">Continuous typing is on: try typing hivddpof for 「我好想你」, or tap the edit button on the candidate bar to fix characters.</string>
+    <string name="setup_try_cangjie">Try typing hqi and picking 我 from the candidate bar. Type English as usual.</string>
+    <string name="setup_try_cangjie_continuous">Continuous typing is on: try typing hqivndduponf for 「我好想你」, or tap the edit button on the candidate bar to fix characters.</string>
+    <string name="setup_try_jyutping">Try typing ngo for 我, or neihou for 「你好」.</string>
+    <string name="setup_try_space_english">Space bar (Write English): pressing Space while typing commits the English letters plus a space.</string>
+    <string name="setup_try_space_chinese">Space bar (Pick Chinese): pressing Space commits the top Chinese candidate when available.</string>
+    <string name="setup_try_space_split">Space bar (Split): tap the Chinese half for the top character, or the English half for English + space.</string>
+    <string name="setup_try_tips_title">Handy gestures</string>
+    <string name="setup_try_tip_cursor">• Swipe sideways on the space bar to move the cursor</string>
+    <string name="setup_try_tip_delete">• Swipe left on Delete to select and erase words</string>
+    <string name="setup_try_tip_split">• Spread two fingers on the keys in landscape to use the split keyboard</string>
     <string name="setup_try_hint">Type here to try GInput</string>
+    <string name="setup_reopen">Run setup guide again</string>
+    <string name="setup_reopen_summary">Review input methods, space bar mode and appearance step by step</string>
 
     <!-- 設定頁 -->
     <string name="settings_banner">Settings</string>
@@ -60,6 +75,14 @@
     </plurals>
 
     <string name="section_schemes">Chinese input</string>
+    <string name="section_schemes_enabled">Enabled input methods &amp; order</string>
+    <string name="section_schemes_cangjie_quick">Quick and Cangjie</string>
+    <string name="section_schemes_jyutping">Jyutping</string>
+    <string name="section_schemes_handwriting_memory">Handwriting &amp; memory</string>
+    <string name="requires_quick_or_cangjie">Turn on Quick or Cangjie above first</string>
+    <string name="requires_quick_or_cangjie_setting">Turn on Quick or Cangjie under Chinese input first</string>
+    <string name="requires_jyutping">Turn on Jyutping above first</string>
+    <string name="requires_loose_spelling">Turn on Loose Jyutping spelling first</string>
     <string name="scheme_quick">Quick</string>
     <string name="scheme_quick_summary">First and last Cangjie codes, e.g. HI for 我</string>
     <string name="scheme_cangjie">Cangjie</string>
@@ -77,13 +100,13 @@
     <string name="generation_both">3rd and 5th generation</string>
     <string name="generation_third">3rd generation only</string>
     <string name="generation_fifth">5th generation only</string>
-    <string name="shared_code_order">Order of shared codes</string>
+    <string name="shared_code_order">Candidate order</string>
     <string name="order_frequency">Most common first</string>
     <string name="order_windows">Windows order</string>
     <string name="remember_candidates">Remember picks</string>
     <string name="remember_candidates_summary">Characters you pick twice move to the front, highlighted in green (most-common-first order only). With continuous typing on, it also remembers which characters go together, for better sentences</string>
     <string name="continuous_typing">Continuous typing</string>
-    <string name="continuous_typing_summary">Type the codes of several characters in a row in Quick or Cangjie and pick the whole sentence. Quick can guess wrong, so check before you pick. Long-press the sentence to fix a character</string>
+    <string name="continuous_typing_summary">Type the codes of several characters in a row in Quick or Cangjie and pick the whole sentence. Quick can guess wrong, so check before you pick. Tap Fix or long-press a sentence to fix characters or change how codes split</string>
     <string name="handwriting">Handwriting</string>
     <string name="handwriting_summary">Shows Handwriting on the toolbar: write with your finger on the handwriting pad, and Google ML Kit recognises it on your phone. The first time, you’ll see what gets sent. Turning it off deletes the model</string>
     <string name="handwriting_model">Handwriting model</string>
@@ -109,10 +132,14 @@
     <string name="section_typing">Typing</string>
     <string name="colloquial_priority">Colloquial Cantonese first</string>
     <string name="colloquial_priority_summary">Puts characters such as 嘅 and 咗 first and suggests colloquial words</string>
-    <string name="space_mode">Space bar</string>
-    <string name="space_english">Writes the letters as English</string>
-    <string name="space_chinese">Picks the first Chinese candidate</string>
-    <string name="space_split">Split: one half picks Chinese, the other writes English</string>
+    <string name="space_mode">Space bar mode</string>
+    <string name="space_mode_row_summary">What Space does while typing letters (always inserts a space otherwise): %1$s</string>
+    <string name="space_english">Write English</string>
+    <string name="space_english_desc">Commits the English letters plus a space (e.g. hi + Space → “hi ”). Tap the candidate bar for Chinese.</string>
+    <string name="space_chinese">Pick Chinese</string>
+    <string name="space_chinese_desc">Commits the top Chinese candidate when available (e.g. hi + Space → “我”); otherwise commits English.</string>
+    <string name="space_split">Split (Chinese &amp; English)</string>
+    <string name="space_split_desc">Splits the space bar in two: tap the Chinese half for the top character, or the English half for English + space.</string>
     <string name="space_split_order">Split order</string>
     <string name="split_chinese_left">Chinese on the left, English on the right</string>
     <string name="split_english_left">English on the left, Chinese on the right</string>
@@ -165,7 +192,12 @@
     <string name="section_layout">Layout</string>
     <string name="keyboard_preview">Keyboard preview</string>
     <string name="keyboard_preview_hint">The preview follows the settings below. Its keys don’t type.</string>
+    <string name="preview_portrait">Portrait</string>
+    <string name="preview_landscape">Landscape</string>
     <string name="keyboard_theme">Theme</string>
+    <string name="theme_jetpiggy_sticker">JetPiggy Sticker</string>
+    <string name="theme_jetpiggy_cloud_sea">JetPiggy Cloud Sea</string>
+    <string name="theme_custom_photo">Custom photo</string>
     <string name="theme_default">Default</string>
     <string name="theme_milk_tea">Milk tea</string>
     <string name="theme_tram">Tram</string>
@@ -192,6 +224,7 @@
     <string name="theme_ink">Ink</string>
     <string name="theme_retro">Retro</string>
     <string name="theme_morandi">Morandi</string>
+    <string name="theme_series_brand">Brand &amp; custom</string>
     <string name="theme_series_classic">Classic</string>
     <string name="theme_series_gradient">Gradient</string>
     <string name="theme_series_hong_kong">Hong Kong</string>
@@ -205,6 +238,23 @@
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_mode_system_summary">Light or dark follows your system</string>
     <string name="theme_row_summary">%1$s · %2$s</string>
+    <string name="custom_photo_title">Photo background</string>
+    <string name="custom_photo_summary">Stored on your phone only, never uploaded, no gallery permission needed</string>
+    <string name="custom_photo_empty_summary">No photo chosen yet; tap to pick one with Android’s photo picker</string>
+    <string name="custom_photo_pick">Choose photo</string>
+    <string name="custom_photo_change">Change photo</string>
+    <string name="custom_photo_clear">Clear</string>
+    <string name="custom_photo_failed">Couldn’t load that photo. Please try another.</string>
+    <string name="custom_keycap_color">Keycap colour</string>
+    <string name="custom_keycap_opacity">Keycap opacity</string>
+    <string name="custom_keycap_color_auto">Match theme</string>
+    <string name="custom_keycap_color_white">White</string>
+    <string name="custom_keycap_color_charcoal">Charcoal</string>
+    <string name="custom_keycap_color_pink">Piggy pink</string>
+    <string name="custom_keycap_color_sky">Sky blue</string>
+    <string name="custom_keycap_color_teal">Mint teal</string>
+    <string name="custom_keycap_color_milk_tea">Milk tea</string>
+    <string name="custom_keycap_color_lavender">Lavender</string>
     <string name="keyboard_height">Keyboard height</string>
     <string name="height_percent">%1$d%%</string>
     <string name="height_portrait_landscape">Portrait %1$d%%, landscape %2$d%%</string>
@@ -213,10 +263,13 @@
     <string name="labels_letters">Large letters, small Cangjie radicals</string>
     <string name="labels_radicals">Large Cangjie radicals, small letters</string>
     <string name="labels_letters_only">Letters only</string>
+    <string name="labels_radicals_only">Cangjie radicals only</string>
     <string name="number_row">Number row</string>
     <string name="number_row_summary">Always show a row of numbers above the letters</string>
     <string name="split_keyboard">Split keyboard in landscape</string>
-    <string name="split_keyboard_summary">Splits the keys into left and right halves in landscape; you can also spread or pinch with two fingers on the keyboard</string>
+    <string name="split_keyboard_summary">Splits the keys into left and right halves in landscape; spread or pinch with two fingers on the keys, and long-press Tools or Settings to drag the gap</string>
+    <string name="split_gap">Split gap width</string>
+    <string name="split_gap_slider_hint">Current: %1$d%% (drag to preview landscape split gap)</string>
     <string name="section_feel">Key feedback</string>
     <string name="key_preview">Key preview</string>
     <string name="key_preview_summary">Shows a larger copy of the key while you press it</string>
@@ -248,6 +301,17 @@
     <string name="privacy_policy">Privacy policy</string>
     <string name="licenses">Open source licences</string>
     <string name="licenses_summary">Libraries and data GInput uses</string>
+
+    <!-- Reset to defaults -->
+    <string name="reset_page_defaults">Reset this page to defaults</string>
+    <string name="reset_page_confirm_title">Reset “%1$s” to defaults?</string>
+    <string name="reset_page_confirm_body">Settings on this page will return to defaults. Your remembered characters, phrases, images and clipboard won’t be deleted.</string>
+    <string name="reset_all_defaults">Reset all settings to defaults</string>
+    <string name="reset_all_summary">Restore all settings to defaults (keeps remembered picks, phrases and images)</string>
+    <string name="reset_all_confirm_title">Reset all settings to defaults?</string>
+    <string name="reset_all_confirm_body">All settings (input methods, typing, appearance, clipboard and privacy) will return to defaults. Your remembered characters, saved phrases, saved images and clipboard history will not be deleted.</string>
+    <string name="reset_confirm_action">Reset</string>
+    <string name="reset_done">Reset to defaults</string>
 
     <!-- 更新提示（不是從 Google Play 安裝的版本） -->
     <string name="update_available">Version %1$s is available</string>
@@ -303,6 +367,8 @@
     <string name="adjust_split_button">Split</string>
     <string name="adjust_merge_button">Merge</string>
     <string name="adjust_split_percent">Gap %1$d%%</string>
+    <string name="adjust_split_narrower">Narrower gap</string>
+    <string name="adjust_split_wider">Wider gap</string>
 
     <!-- 手機橫向版面的側欄 -->
     <string name="side_tools">Tools</string>
@@ -319,10 +385,12 @@
     <string name="forget_prompt">Stop putting “%1$s” first?</string>
     <string name="forget_button">Forget</string>
 
-    <!-- Character fix: long-press the sentence candidate -->
+    <!-- Character fix: tap the edit button or long-press a sentence candidate -->
     <string name="fix_character">Fix a character</string>
     <string name="fix_part">%1$s, %2$s</string>
     <string name="fix_current">Current character</string>
+    <string name="fix_commit">Write “%1$s”</string>
+    <string name="fix_resegment">Split %1$s</string>
 
     <!-- 剪貼簿面板 -->
     <string name="clipboard_copy">Copy</string>
@@ -379,9 +447,9 @@
     <!-- 新版簡介：更新後第一次打開鍵盤時顯示一次。改了內容要一併更新 WhatsNew.VERSION；只寫簡單的改動。 -->
     <string name="whats_new_title">GInput updated to %1$s</string>
     <string-array name="whats_new_items">
-        <item>New: split keyboard in landscape. On a phone, tablet or foldable in landscape, spread two fingers on the keys to split the keyboard and pinch to merge it; long-press Settings on the toolbar and drag sideways to adjust the gap.</item>
-        <item>Fixed: turning off Number row now hides the top digits on phones in landscape too.</item>
-        <item>Fixed: GInput could freeze when typing or deleting in slow text boxes.</item>
+        <item>New JetPiggy themes and custom photo background: try JetPiggy Cloud Sea (now the default dark theme for new installs), JetPiggy Sticker, or Custom photo with 8 keycap colours and opacity slider.</item>
+        <item>Upgraded continuous typing and character fix: multiple sentence candidates, better single-letter Quick scoring, and a new tap-to-pick fix panel with code re-splitting (turn continuous typing on in Settings › Chinese input).</item>
+        <item>Refined landscape split keyboard and redesigned Settings: uniform key widths, new Radicals only key labels, portrait and landscape live preview in Appearance and Themes, Reset to defaults, and reopenable setup guide in About.</item>
     </string-array>
     <string name="whats_new_ok">Got it</string>
 

@@ -33,6 +33,8 @@ internal object SettingsPreferences {
     private const val CLIPBOARD_RETENTION = "clipboard_retention"
     private const val KEYBOARD_THEME = "keyboard_theme"
     private const val THEME_MODE = "theme_mode"
+    private const val CUSTOM_KEYCAP_COLOR = "custom_keycap_color"
+    private const val CUSTOM_KEYCAP_OPACITY = "custom_keycap_opacity"
     /** 舊版的鍵盤高度（矮、標準、高，直向和打橫共用），只用來讀取。 */
     private const val KEYBOARD_HEIGHT = "keyboard_height"
     private const val KEYBOARD_HEIGHT_PORTRAIT = "keyboard_height_portrait"
@@ -73,6 +75,9 @@ internal object SettingsPreferences {
         ClipboardRetention.Unlimited to "unlimited",
     )
     private val ThemeCodes = mapOf(
+        KeyboardTheme.JetPiggySticker to "jetpiggy_sticker",
+        KeyboardTheme.JetPiggyCloudSea to "jetpiggy_cloud_sea",
+        KeyboardTheme.CustomPhoto to "custom_photo",
         KeyboardTheme.Default to "default",
         KeyboardTheme.MilkTea to "milk_tea",
         KeyboardTheme.Tram to "tram",
@@ -101,11 +106,22 @@ internal object SettingsPreferences {
         KeyboardTheme.Morandi to "morandi",
     )
     private val ThemeModeCodes = mapOf(ThemeMode.System to "system", ThemeMode.Light to "light", ThemeMode.Dark to "dark")
+    private val CustomKeycapColorCodes = mapOf(
+        CustomKeycapColor.Auto to "auto",
+        CustomKeycapColor.White to "white",
+        CustomKeycapColor.Charcoal to "charcoal",
+        CustomKeycapColor.PiggyPink to "pink",
+        CustomKeycapColor.SkyBlue to "sky",
+        CustomKeycapColor.MintTeal to "teal",
+        CustomKeycapColor.MilkTea to "milk_tea",
+        CustomKeycapColor.Lavender to "lavender",
+    )
     private val LegacyHeightCodes = mapOf("compact" to 85, "standard" to KeyboardHeight.STANDARD, "tall" to 115)
     private val LabelCodes = mapOf(
         KeyLabels.LettersLarge to "letters",
         KeyLabels.RadicalsLarge to "radicals",
         KeyLabels.LettersOnly to "letters_only",
+        KeyLabels.RadicalsOnly to "radicals_only",
     )
     private val VibrationCodes = mapOf(
         KeyVibration.System to "system",
@@ -138,6 +154,8 @@ internal object SettingsPreferences {
             (values[key] as? String)?.toIntOrNull()?.let { KeyboardHeight.nearest(it.toFloat()) } ?: legacyHeight
 
         val splitGap = (values[SPLIT_GAP_PERCENT] as? Int)?.let { SplitGap.nearest(it.toFloat()) } ?: SplitGap.DEFAULT
+        val customOpacity = (values[CUSTOM_KEYCAP_OPACITY] as? Int)?.let { CustomKeycapOpacity.nearest(it.toFloat()) }
+            ?: CustomKeycapOpacity.DEFAULT
 
         val order = schemes(SCHEME_ORDER).let { stored -> stored + defaults.schemeOrder.filter { it !in stored } }
         return UserSettings(
@@ -163,6 +181,8 @@ internal object SettingsPreferences {
             keyboard = KeyboardSettings(
                 theme = choice(KEYBOARD_THEME, ThemeCodes, keyboard.theme),
                 themeMode = choice(THEME_MODE, ThemeModeCodes, keyboard.themeMode),
+                customKeycapColor = choice(CUSTOM_KEYCAP_COLOR, CustomKeycapColorCodes, keyboard.customKeycapColor),
+                customKeycapOpacity = customOpacity,
                 height = KeyboardHeight(portrait = height(KEYBOARD_HEIGHT_PORTRAIT), landscape = height(KEYBOARD_HEIGHT_LANDSCAPE)),
                 labels = choice(KEY_LABELS, LabelCodes, keyboard.labels),
                 numberRow = flag(NUMBER_ROW, keyboard.numberRow),
@@ -235,6 +255,8 @@ internal object SettingsPreferences {
         CLIPBOARD_RETENTION to RetentionCodes.getValue(settings.clipboardRetention),
         KEYBOARD_THEME to ThemeCodes.getValue(settings.keyboard.theme),
         THEME_MODE to ThemeModeCodes.getValue(settings.keyboard.themeMode),
+        CUSTOM_KEYCAP_COLOR to CustomKeycapColorCodes.getValue(settings.keyboard.customKeycapColor),
+        CUSTOM_KEYCAP_OPACITY to settings.keyboard.customKeycapOpacity,
         KEYBOARD_HEIGHT_PORTRAIT to settings.keyboard.height.portrait.toString(),
         KEYBOARD_HEIGHT_LANDSCAPE to settings.keyboard.height.landscape.toString(),
         KEY_LABELS to LabelCodes.getValue(settings.keyboard.labels),

@@ -26,18 +26,31 @@
     <string name="setup_default_button">選擇輸入法</string>
     <string name="setup_default_done">GInput 已是目前的輸入法。</string>
 
-    <string name="setup_scheme_title">選擇輸入方案</string>
-    <string name="setup_scheme_body">你用哪一種打中文？之後可以在設定加開其他輸入方案，一齊用。</string>
-
+    <string name="setup_scheme_title">選擇輸入方案與連打</string>
+    <string name="setup_scheme_body">可同時勾選多於一種（例如速成加粵拼，唔識拆碼即打粵拼，毋須切換）；最少保留一種。</string>
+    <string name="setup_style_title">打字習慣與外觀</string>
+    <string name="setup_style_body">先揀好空白鍵做法、按鍵標示和主題，之後隨時可以在設定修改。</string>
+    <string name="setup_themes_title">精選主題</string>
+    <string name="setup_themes_hint">設定裏共有 26 套主題可隨時切換</string>
     <string name="setup_stats_title">使用統計</string>
     <string name="setup_stats_body">GInput 會傳送匿名的功能使用次數，幫助我們改善 GInput。使用統計不包括你打的任何內容，也沒有任何識別碼。不想參加可以在這裏關掉，之後也可以在設定更改。</string>
     <string name="setup_stats_switch">參加使用統計</string>
-
-    <string name="setup_try_title">試打</string>
-    <string name="setup_try_quick">試打 hi，再在候選列選「我」。英文照打，按空白鍵寫入。</string>
-    <string name="setup_try_cangjie">試打 hqi，再在候選列選「我」。英文照打，按空白鍵寫入。</string>
-    <string name="setup_try_jyutping">試打 ngo，再在候選列選「我」；打 neihou 就出「你好」。英文照打，按空白鍵寫入。</string>
+    <string name="setup_try_title">試打與小貼士</string>
+    <string name="setup_try_quick">試打 hi，在候選列選「我」；打英文照打即可。</string>
+    <string name="setup_try_quick_continuous">已開連打：試一口氣打 hivddpof 出「我好想你」，也可以按候選列右邊的改字按鈕試逐字改字。</string>
+    <string name="setup_try_cangjie">試打 hqi，在候選列選「我」；打英文照打即可。</string>
+    <string name="setup_try_cangjie_continuous">已開連打：試一口氣打 hqivndduponf 出「我好想你」，也可以按候選列右邊的改字按鈕試逐字改字。</string>
+    <string name="setup_try_jyutping">試打 ngo 選「我」，或打 neihou 直接出「你好」。</string>
+    <string name="setup_try_space_english">空白鍵「寫英文」：打完英文字母按空白直接出英文加空格。</string>
+    <string name="setup_try_space_chinese">空白鍵「選中文」：有中文候選時按空白直接出第一個中文字。</string>
+    <string name="setup_try_space_split">空白鍵「分邊」：按「中」出第一個中文字，按「英」寫入英文加空格。</string>
+    <string name="setup_try_tips_title">實用小貼士</string>
+    <string name="setup_try_tip_cursor">• 在空白鍵上左右掃動，可精準移動游標</string>
+    <string name="setup_try_tip_delete">• 在 Delete 鍵向左掃動，可逐詞選取刪除</string>
+    <string name="setup_try_tip_split">• 打橫時在按鍵區雙指向外拉開，可切換分體鍵盤</string>
     <string name="setup_try_hint">在這裏試打</string>
+    <string name="setup_reopen">重新打開首次設定導航</string>
+    <string name="setup_reopen_summary">一步步重新檢視輸入方案、空白鍵模式和鍵盤外觀</string>
 
     <!-- 設定頁 -->
     <string name="settings_banner">設定</string>
@@ -59,6 +72,14 @@
     </plurals>
 
     <string name="section_schemes">輸入方案</string>
+    <string name="section_schemes_enabled">已啟用的輸入方案與次序</string>
+    <string name="section_schemes_cangjie_quick">速成和倉頡</string>
+    <string name="section_schemes_jyutping">粵拼</string>
+    <string name="section_schemes_handwriting_memory">手寫與記憶</string>
+    <string name="requires_quick_or_cangjie">需先在上方啟用「速成」或「倉頡」</string>
+    <string name="requires_quick_or_cangjie_setting">需先在「輸入方案」啟用「速成」或「倉頡」</string>
+    <string name="requires_jyutping">需先在上方啟用「粵拼」</string>
+    <string name="requires_loose_spelling">需先開啟「寬鬆拼法」</string>
     <string name="scheme_quick">速成</string>
     <string name="scheme_quick_summary">倉頡碼的首碼加尾碼，例如「我」打 HI</string>
     <string name="scheme_cangjie">倉頡</string>
@@ -76,13 +97,13 @@
     <string name="generation_both">三代和五代</string>
     <string name="generation_third">只用三代</string>
     <string name="generation_fifth">只用五代</string>
-    <string name="shared_code_order">重碼次序</string>
+    <string name="shared_code_order">選字次序</string>
     <string name="order_frequency">常用度次序</string>
     <string name="order_windows">Windows 次序</string>
     <string name="remember_candidates">記憶字</string>
     <string name="remember_candidates_summary">選過兩次的字排在最前，以淺綠底標示（只限常用度次序）；開了連打的話，也記住前後兩個字，令整句候選更準</string>
     <string name="continuous_typing">連打</string>
-    <string name="continuous_typing_summary">速成和倉頡可以連續打幾個字的碼，候選列出整句；速成會猜錯，要看清楚才選；長按整句可以改字</string>
+    <string name="continuous_typing_summary">速成和倉頡可以連續打幾個字的碼，候選列出整句；速成會猜錯，要看清楚才選；按改字或長按整句可以改字和重切分界</string>
     <string name="handwriting">手寫</string>
     <string name="handwriting_summary">工具列顯示「手寫」，在手寫板用手指寫字，由 Google ML Kit 在手機上辨識；第一次用時會說明傳送甚麼資料。關掉就刪除模型</string>
     <string name="handwriting_model">手寫模型</string>
@@ -109,9 +130,13 @@
     <string name="colloquial_priority">口語優先</string>
     <string name="colloquial_priority_summary">重碼時粵語口語字（例如嘅、咗）排前，聯想加入口語詞</string>
     <string name="space_mode">空白鍵模式</string>
-    <string name="space_english">寫英文：把字母當英文寫入</string>
-    <string name="space_chinese">選中文：有候選字時寫入首選字</string>
-    <string name="space_split">分邊：一邊選中文，一邊寫英文</string>
+    <string name="space_mode_row_summary">打緊字母時按空白鍵的做法（平時一律打空格）：%1$s</string>
+    <string name="space_english">寫英文</string>
+    <string name="space_english_desc">按空白直接出英文字母＋空格（例：打 hi 按空白 → 出「hi 」），中文靠點候選字。</string>
+    <string name="space_chinese">選中文</string>
+    <string name="space_chinese_desc">有中文候選時，按空白直接出第一個中文字（例：打 hi 按空白 → 出「我」）；冇中文才出英文。</string>
+    <string name="space_split">分邊（一邊中、一邊英）</string>
+    <string name="space_split_desc">空白鍵分左右兩半：按「中」出第一個中文字，按「英」出英文字母＋空格，不用伸手點候選列。</string>
     <string name="space_split_order">分邊次序</string>
     <string name="split_chinese_left">左中右英</string>
     <string name="split_english_left">左英右中</string>
@@ -163,7 +188,12 @@
     <string name="section_layout">版面</string>
     <string name="keyboard_preview">鍵盤預覽</string>
     <string name="keyboard_preview_hint">預覽跟着下面的設定即時改變；按鍵只供預覽。</string>
+    <string name="preview_portrait">直向</string>
+    <string name="preview_landscape">橫向</string>
     <string name="keyboard_theme">主題</string>
+    <string name="theme_jetpiggy_sticker">飛豬貼紙</string>
+    <string name="theme_jetpiggy_cloud_sea">飛豬雲海</string>
+    <string name="theme_custom_photo">自訂相片</string>
     <string name="theme_default">預設</string>
     <string name="theme_milk_tea">奶茶</string>
     <string name="theme_tram">叮叮</string>
@@ -190,6 +220,7 @@
     <string name="theme_ink">水墨</string>
     <string name="theme_retro">復古</string>
     <string name="theme_morandi">莫蘭迪</string>
+    <string name="theme_series_brand">品牌與自訂</string>
     <string name="theme_series_classic">經典</string>
     <string name="theme_series_gradient">漸變</string>
     <string name="theme_series_hong_kong">香港</string>
@@ -203,6 +234,23 @@
     <string name="theme_mode_dark">深色</string>
     <string name="theme_mode_system_summary">淺色或深色跟隨系統</string>
     <string name="theme_row_summary">%1$s · %2$s</string>
+    <string name="custom_photo_title">相片底圖</string>
+    <string name="custom_photo_summary">只存在手機，不上傳，無需開放相簿權限</string>
+    <string name="custom_photo_empty_summary">尚未選擇相片；按右邊由系統相片挑選器揀選</string>
+    <string name="custom_photo_pick">選擇相片</string>
+    <string name="custom_photo_change">更換相片</string>
+    <string name="custom_photo_clear">清除</string>
+    <string name="custom_photo_failed">無法載入這張相片，請試另一張。</string>
+    <string name="custom_keycap_color">鍵帽顏色</string>
+    <string name="custom_keycap_opacity">鍵帽不透明度</string>
+    <string name="custom_keycap_color_auto">跟隨深淺</string>
+    <string name="custom_keycap_color_white">純白</string>
+    <string name="custom_keycap_color_charcoal">炭黑</string>
+    <string name="custom_keycap_color_pink">飛豬粉</string>
+    <string name="custom_keycap_color_sky">晴空藍</string>
+    <string name="custom_keycap_color_teal">品牌青綠</string>
+    <string name="custom_keycap_color_milk_tea">奶茶米</string>
+    <string name="custom_keycap_color_lavender">芋泥紫</string>
     <string name="keyboard_height">鍵盤高度</string>
     <string name="height_percent">%1$d%%</string>
     <string name="height_portrait_landscape">直向 %1$d%%，打橫 %2$d%%</string>
@@ -211,10 +259,13 @@
     <string name="labels_letters">英文字母大、倉頡字根小</string>
     <string name="labels_radicals">倉頡字根大、英文字母小</string>
     <string name="labels_letters_only">只顯示英文字母</string>
+    <string name="labels_radicals_only">只顯示倉頡字根</string>
     <string name="number_row">數字行</string>
     <string name="number_row_summary">字母上面常駐一行數字</string>
     <string name="split_keyboard">橫向分體鍵盤</string>
-    <string name="split_keyboard_summary">打橫時把按鍵分成左右兩半；也可以在鍵盤上用兩指拉開或合攏</string>
+    <string name="split_keyboard_summary">打橫時把按鍵分成左右兩半；可在鍵盤上用兩指拉開或捏合，長按工具鍵或「設定」可左右拖動調校中縫</string>
+    <string name="split_gap">分體中縫闊度</string>
+    <string name="split_gap_slider_hint">目前 %1$d%%（拖動滑桿可即時預覽橫向分體闊度）</string>
     <string name="section_feel">手感</string>
     <string name="key_preview">按鍵放大預覽</string>
     <string name="key_preview_summary">按住按鍵時，在上方放大顯示</string>
@@ -246,6 +297,17 @@
     <string name="privacy_policy">私隱政策</string>
     <string name="licenses">開源授權</string>
     <string name="licenses_summary">GInput 用到的程式庫和資料</string>
+
+    <!-- 還原預設設定 -->
+    <string name="reset_page_defaults">還原這頁預設</string>
+    <string name="reset_page_confirm_title">還原「%1$s」預設？</string>
+    <string name="reset_page_confirm_body">這頁的設定會回復預設值；記憶字、常用短語、常用圖片和剪貼簿內容不會被刪除。</string>
+    <string name="reset_all_defaults">還原全部預設設定</string>
+    <string name="reset_all_summary">回復全部設定為預設值（保留記憶字、常用短語和常用圖片）</string>
+    <string name="reset_all_confirm_title">還原全部預設設定？</string>
+    <string name="reset_all_confirm_body">所有設定（輸入方案、打字、外觀、剪貼簿和私隱）會回復預設值；記憶字、常用短語、常用圖片和剪貼簿內容不會被刪除。</string>
+    <string name="reset_confirm_action">還原</string>
+    <string name="reset_done">已還原預設設定</string>
 
     <!-- 更新提示（不是從 Google Play 安裝的版本） -->
     <string name="update_available">有新版本：%1$s</string>
@@ -301,6 +363,8 @@
     <string name="adjust_split_button">分體</string>
     <string name="adjust_merge_button">合併</string>
     <string name="adjust_split_percent">中縫 %1$d%%</string>
+    <string name="adjust_split_narrower">收窄中縫</string>
+    <string name="adjust_split_wider">拉闊中縫</string>
 
     <!-- 手機橫向版面的側欄 -->
     <string name="side_tools">工具</string>
@@ -317,10 +381,12 @@
     <string name="forget_prompt">不再把「%1$s」排在前面？</string>
     <string name="forget_button">忘記</string>
 
-    <!-- 改字：長按整句候選 -->
+    <!-- 改字：按改字按鈕或長按整句候選 -->
     <string name="fix_character">改字</string>
     <string name="fix_part">%1$s，%2$s</string>
     <string name="fix_current">原本的字</string>
+    <string name="fix_commit">寫入「%1$s」</string>
+    <string name="fix_resegment">改拆 %1$s</string>
 
     <!-- 剪貼簿面板 -->
     <string name="clipboard_copy">複製</string>
@@ -377,9 +443,9 @@
     <!-- 新版簡介：更新後第一次打開鍵盤時顯示一次。改了內容要一併更新 WhatsNew.VERSION；只寫簡單的改動。 -->
     <string name="whats_new_title">GInput 已更新到 %1$s</string>
     <string-array name="whats_new_items">
-        <item>新增橫向分體鍵盤：手機、平板或摺機打橫時，在按鍵上用雙指向外拉開就分成左右兩半，向內捏合就合併；長按工具列的「設定」還可以左右拖動調校中縫闊度。</item>
-        <item>修正手機打橫時，即使在設定關掉了「數字行」，頂部仍然顯示數字的問題。</item>
-        <item>修正部分 App 文字框反應較慢時，打字或按刪除偶爾卡住停止回應的問題。</item>
+        <item>新增品牌飛豬主題與自訂相片底圖：主題頁加入《飛豬雲海》（新安裝預設為深色星夜版，淺色版配候選列偷看飛豬）、《飛豬貼紙》（篤豬鼻空白鍵、三段藍風鏡 Shift、豬耳氣泡）及「自訂相片」底圖（支援 8 款鍵帽顏色與不透明度滑桿）。</item>
+        <item>連打與改字升級：候選列列出多條整句候選並微調速成單碼字計分；新增逐字點按改字面板，可逐字換字或改拆碼長分界（新安裝預設開啟連打，舊用家可在「設定 › 輸入方案」開啟）。</item>
+        <item>改良橫向分體鍵盤與全新設定頁：統一分體等寬字元網格、按鍵標示新增「只顯示倉頡字根」，主題頁與外觀頁支援直向／橫向即時預覽，並新增一鍵還原預設與「關於」重開首次設定導航。</item>
     </string-array>
     <string name="whats_new_ok">知道了</string>
 

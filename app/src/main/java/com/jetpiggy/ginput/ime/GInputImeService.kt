@@ -73,6 +73,7 @@ import com.jetpiggy.ginput.engine.Scheme
 import com.jetpiggy.ginput.handwriting.Handwriting
 import com.jetpiggy.ginput.handwriting.InkStrokes
 import com.jetpiggy.ginput.keyboard.ClipboardContent
+import com.jetpiggy.ginput.keyboard.CustomBackgroundStore
 import com.jetpiggy.ginput.keyboard.HandwritingState
 import com.jetpiggy.ginput.keyboard.KeyAction
 import com.jetpiggy.ginput.keyboard.KeyboardLayout
@@ -144,7 +145,7 @@ class GInputImeService : LifecycleInputMethodService() {
     private var recentEmoji by mutableStateOf<List<String>>(emptyList())
     private var clipboardHistory by mutableStateOf(ClipboardHistory())
     private var clipboardHistoryEnabled by mutableStateOf(true)
-    private var clipboardRetention by mutableStateOf(ClipboardRetention.Hour)
+    private var clipboardRetention by mutableStateOf(ClipboardRetention.Day)
     private var phrases by mutableStateOf(SavedPhrases())
     private var savedImages by mutableStateOf(SavedImages())
 
@@ -339,7 +340,8 @@ class GInputImeService : LifecycleInputMethodService() {
                 val settingsBadge = remember(updateState) { updateState.unseen(BuildConfig.VERSION_CODE) }
                 GInputTheme {
                     val dark = keyboardSettings.themeMode.dark(isSystemInDarkTheme())
-                    val darkIcons = keyboardSettings.theme.colors(dark).darkNavigationIcons
+                    val customBackground by remember { CustomBackgroundStore.get(applicationContext).state }.collectAsState()
+                    val darkIcons = keyboardSettings.colors(dark, customBackground).darkNavigationIcons
                     LaunchedEffect(darkIcons) { useDarkNavigationIcons(darkIcons) }
                     KeyboardScreen(
                         state = keyboardState,
@@ -573,8 +575,8 @@ class GInputImeService : LifecycleInputMethodService() {
             is KeyAction.PickRelatedSymbol -> session.relatedSymbol(action.text)
             KeyAction.DismissFollowUps -> session.dismissFollowUps()
             is KeyAction.ForgetCandidate -> session.forget(action.text)
-            is KeyAction.StartCharacterFix -> session.startCharacterFix(action.index)
-            is KeyAction.FixCharacter -> session.fixCharacter(action.text)
+            is KeyAction.StartCharacterFix -> session.startCharacterFix(action.index, action.sentenceIndex)
+            is KeyAction.FixCharacter -> session.fixCharacter(action.text, action.codeLength, action.keepOpen)
             is KeyAction.PickHandwriting -> {
                 clearHandwriting()
                 session.handwriting(action.text)

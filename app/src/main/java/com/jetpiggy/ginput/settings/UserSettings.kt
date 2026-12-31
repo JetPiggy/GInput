@@ -50,6 +50,9 @@ enum class KeyLabels {
 
     /** 只顯示英文字母。 */
     LettersOnly,
+
+    /** 只顯示倉頡字根。 */
+    RadicalsOnly,
 }
 
 /** 按鍵震動：跟隨系統的鍵盤觸感，或由 GInput 自己震（見 keyboard/KeyHaptics.kt）。 */
@@ -67,8 +70,9 @@ enum class KeyVibration {
 
 /** 剪貼簿歷史每一項在複製後保留多久；millis 是 null 的話不限時間，直到被新複製的擠出 MAX_ITEMS 項以外或刪除。 */
 enum class ClipboardRetention(val millis: Long?) {
-    /** 1 小時（預設）。 */
     Hour(HOUR_MILLIS),
+
+    /** 1 日（預設）。 */
     Day(24 * HOUR_MILLIS),
     Week(7 * 24 * HOUR_MILLIS),
     Unlimited(null),
@@ -77,13 +81,45 @@ enum class ClipboardRetention(val millis: Long?) {
 private const val HOUR_MILLIS = 60 * 60 * 1000L
 
 /** 主題系列：設定的主題頁按系列分段排列主題。 */
-enum class ThemeSeries { Classic, Gradient, HongKong, Dessert, Nature, Style }
+enum class ThemeSeries { Brand, Classic, Gradient, HongKong, Dessert, Nature, Style }
+
+/** 自訂相片主題的按鍵底色；Auto 跟隨淺色／深色模式（奶白或深灰）。 */
+enum class CustomKeycapColor {
+    Auto,
+    White,
+    Charcoal,
+    PiggyPink,
+    SkyBlue,
+    MintTeal,
+    MilkTea,
+    Lavender,
+}
+
+/** 自訂相片主題的鍵帽不透明度百分比（50%–95%，每格 5%，預設 75%）。 */
+object CustomKeycapOpacity {
+    const val MIN = 50
+    const val DEFAULT = 75
+    const val MAX = 95
+    const val STEP = 5
+
+    /** 最近的一格，不超出範圍。 */
+    fun nearest(percent: Float): Int = ((percent / STEP).roundToInt() * STEP).coerceIn(MIN, MAX)
+}
 
 /**
  * 主題：鍵盤的一套顏色。每套有淺色和深色兩組，用哪一組見 ThemeMode；顏色見 keyboard/KeyboardColors.kt。
  * 次序就是主題頁的次序，同一系列的排在一起。
  */
 enum class KeyboardTheme(val series: ThemeSeries) {
+    /** 飛豬貼紙：品牌手作馬克筆潮玩鍵帽，配「篤豬鼻」粉紅空白鍵、三段藍風鏡 Shift、飛豬頭像 Emoji、噴射雲 Enter 和豬耳放大氣泡。 */
+    JetPiggySticker(ThemeSeries.Brand),
+
+    /** 飛豬雲海：晴空雲海／星夜熟睡全景插畫底圖配半透明果凍鍵帽、候選列扒邊偷看飛豬與分體中縫懸浮飛豬。 */
+    JetPiggyCloudSea(ThemeSeries.Brand),
+
+    /** 自訂相片：由系統相片挑選器自選鍵盤底圖，自由調校鍵帽顏色與不透明度（相片只存本機、無需相簿權限）。 */
+    CustomPhoto(ThemeSeries.Brand),
+
     /** 預設：冷灰。 */
     Default(ThemeSeries.Classic),
 
@@ -180,8 +216,12 @@ enum class ThemeMode {
 }
 
 data class KeyboardSettings(
-    val theme: KeyboardTheme = KeyboardTheme.Default,
-    val themeMode: ThemeMode = ThemeMode.System,
+    val theme: KeyboardTheme = KeyboardTheme.JetPiggyCloudSea,
+    val themeMode: ThemeMode = ThemeMode.Dark,
+    /** 自訂相片主題的鍵帽顏色；非自訂相片主題不影響畫面。 */
+    val customKeycapColor: CustomKeycapColor = CustomKeycapColor.Auto,
+    /** 自訂相片主題的鍵帽不透明度百分比（CustomKeycapOpacity）。 */
+    val customKeycapOpacity: Int = CustomKeycapOpacity.DEFAULT,
     val height: KeyboardHeight = KeyboardHeight(),
     val labels: KeyLabels = KeyLabels.LettersLarge,
     /** 字母上面常駐的數字行；預設開啟。 */
@@ -228,8 +268,8 @@ data class UserSettings(
     val looseSpelling: Boolean = true,
     /** 英式拼法（arm → 啱、jor → 咗）：寬鬆拼法開啟時才生效；預設開啟。 */
     val englishSpelling: Boolean = true,
-    /** 連打：速成和倉頡可以連續打幾個字的碼，出整句候選；預設關閉。 */
-    val continuousTyping: Boolean = false,
+    /** 連打：速成和倉頡可以連續打幾個字的碼，出整句候選；預設開啟（ADR 0017）。 */
+    val continuousTyping: Boolean = true,
     /** 工具列有「手寫」（ADR 0013、0015）；預設開啟。 */
     val handwriting: Boolean = true,
     /** 已經同意手寫第一次使用時的說明（ML Kit 會傳送診斷資料，ADR 0015）；關掉手寫就要再同意。 */
@@ -247,7 +287,7 @@ data class UserSettings(
     val englishChinese: Boolean = true,
     /** 剪貼簿歷史；關了就不再記錄，並刪除已記下的。 */
     val clipboardHistory: Boolean = true,
-    val clipboardRetention: ClipboardRetention = ClipboardRetention.Hour,
+    val clipboardRetention: ClipboardRetention = ClipboardRetention.Day,
     val keyboard: KeyboardSettings = KeyboardSettings(),
     /** 當機回報（ADR 0001）。 */
     val crashReports: Boolean = true,
@@ -297,6 +337,77 @@ data class UserSettings(
         val next = if (enabled) enabledSchemes + scheme else enabledSchemes - scheme
         return if (next.isEmpty()) this else copy(enabledSchemes = next)
     }
+
+    /** 還原「輸入方案」頁的設定為預設；保留已同意的手寫狀態（手寫預設為開），不清除記憶字。 */
+    fun resetSchemes(): UserSettings {
+        val defaults = UserSettings()
+        return copy(
+            schemeOrder = defaults.schemeOrder,
+            enabledSchemes = defaults.enabledSchemes,
+            cangjieGenerations = defaults.cangjieGenerations,
+            sharedCodeOrder = defaults.sharedCodeOrder,
+            rememberCandidates = defaults.rememberCandidates,
+            looseSpelling = defaults.looseSpelling,
+            englishSpelling = defaults.englishSpelling,
+            continuousTyping = defaults.continuousTyping,
+            handwriting = defaults.handwriting,
+            handwritingAccepted = defaults.handwriting && handwritingAccepted,
+        )
+    }
+
+    /** 還原「打字」頁（包括手感）的設定為預設。 */
+    fun resetTyping(): UserSettings {
+        val defaults = UserSettings()
+        return copy(
+            colloquialPriority = defaults.colloquialPriority,
+            spaceMode = defaults.spaceMode,
+            splitSpaceOrder = defaults.splitSpaceOrder,
+            smartSpaceRemoval = defaults.smartSpaceRemoval,
+            autoCapitalize = defaults.autoCapitalize,
+            emojiKeywords = defaults.emojiKeywords,
+            englishChinese = defaults.englishChinese,
+            keyboard = keyboard.copy(
+                keyPreview = defaults.keyboard.keyPreview,
+                vibration = defaults.keyboard.vibration,
+                keySound = defaults.keyboard.keySound,
+            ),
+        )
+    }
+
+    /** 還原「鍵盤外觀」頁（主題和版面）的設定為預設；保留手感設定，也不刪除已儲存的自訂底圖檔案。 */
+    fun resetAppearance(): UserSettings {
+        val defaults = UserSettings().keyboard
+        return copy(
+            keyboard = keyboard.copy(
+                theme = defaults.theme,
+                themeMode = defaults.themeMode,
+                customKeycapColor = defaults.customKeycapColor,
+                customKeycapOpacity = defaults.customKeycapOpacity,
+                height = defaults.height,
+                labels = defaults.labels,
+                numberRow = defaults.numberRow,
+                splitKeyboard = defaults.splitKeyboard,
+                splitGapPercent = defaults.splitGapPercent,
+            ),
+        )
+    }
+
+    /** 還原「剪貼簿和常用短語」頁的設定為預設；不刪除已儲存的常用短語和常用圖片。 */
+    fun resetClipboard(): UserSettings {
+        val defaults = UserSettings()
+        return copy(
+            clipboardHistory = defaults.clipboardHistory,
+            clipboardRetention = defaults.clipboardRetention,
+        )
+    }
+
+    /** 還原全部設定為預設；保留首次設定、新版簡介和已同意的說明狀態，也不刪除記憶字、短語和圖片。 */
+    fun resetAll(): UserSettings = UserSettings(
+        handwritingAccepted = handwritingAccepted,
+        cloudNoticeAccepted = cloudNoticeAccepted,
+        setupDone = setupDone,
+        whatsNewSeen = whatsNewSeen,
+    )
 
     /** 把 scheme 在輸入方案次序裏移前（offset 為負）或移後。 */
     fun withSchemeMoved(scheme: Scheme, offset: Int): UserSettings {

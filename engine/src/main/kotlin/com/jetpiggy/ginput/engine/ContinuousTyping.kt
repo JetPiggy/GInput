@@ -126,11 +126,12 @@ internal class Lattice(
     init {
         for (start in code.indices) {
             for (end in start + 1..minOf(start + maxCodeLength, code.length)) {
+                val bonus = if (end - start == 1) SINGLE_LETTER_CODE_BONUS else 0.0
                 // 每個碼只取分數最高的幾個字組句，但記下過搭配的字一定取，學過的才用得着；改好的字也一定取。
                 spanCharacters(start, end).forEachIndexed { index, scored ->
                     val character = scored.entry.character
                     if (index < CHARACTERS_PER_CODE || pairs.hasPairsBefore(character) || fixes.any { it.matches(character, start, end) }) {
-                        add(Edge(start, end, character, scored.score, word = false))
+                        add(Edge(start, end, character, scored.score + bonus, word = false))
                     }
                 }
             }
@@ -176,7 +177,10 @@ internal class Lattice(
                     if (character !in span) continue
                     val text = walk.text + character
                     val ends = walk.ends + end
-                    model.wordScore(text)?.let { add(Edge(start, end, text, it + pairBonus(text), word = true, ends)) }
+                    model.wordScore(text)?.let {
+                        val bonus = singleLetterBonus(start, ends)
+                        add(Edge(start, end, text, it + bonus + pairBonus(text), word = true, ends))
+                    }
                     if (ends.size < SentenceModel.MAX_WORD_LENGTH && model.isWordPrefix(text)) {
                         stack.addLast(WordWalk(text, ends))
                     }
@@ -206,8 +210,21 @@ internal class Lattice(
         return if (count == 0) 0.0 else LEARNED_WEIGHT * ln(1.0 + count)
     }
 
+    private fun singleLetterBonus(start: Int, ends: List<Int>): Double {
+        var count = 0
+        var previous = start
+        for (end in ends) {
+            if (end - previous == 1) count++
+            previous = end
+        }
+        return count * SINGLE_LETTER_CODE_BONUS
+    }
+
     /** 整串組字拆得到嗎。 */
     val complete: Boolean get() = reachable[0]
+
+    /** 由第 position 個字母開始，其餘字母仍然拆得到碼嗎（改字重切分界時用）。 */
+    fun canCompleteFrom(position: Int): Boolean = position in 0..code.length && reachable[position]
 
     /** 由組字開頭開始、而且之後的字母仍然拆得到的詞的邊。 */
     fun wordsFromStart(): List<Edge> = startingAt[0].filter { it.word && reachable[it.end] }
@@ -217,11 +234,12 @@ internal class Lattice(
         (1..minOf(maxCodeLength, code.length)).filter { reachable[it] && spanCharacters(0, it).isNotEmpty() }
 
     /**
-     * 分數最高的整句，逐個字列出：k-best Viterbi，每個位置留 BEAM 個不同的句子。previous 是組字前面的那個字（上文），
+     * 分數最高的幾條整句（最多 limit 條；如果前 limit 條拆碼分法完全相同，另保留一條分數接近、拆法不同的整句），
+     * 逐個字列出：k-best Viterbi，每個位置留 BEAM 個不同的句子。previous 是組字前面的那個字（上文），
      * 它和第一個字的搭配也加分。
      */
-    fun bestSentence(previous: String?): List<SentencePart>? {
-        if (!complete) return null
+    fun bestSentences(previous: String?, limit: Int = MAX_SENTENCES): List<List<SentencePart>> {
+        if (!complete || limit <= 0) return emptyList()
         val paths = arrayOfNulls<List<Path>>(code.length + 1)
         paths[0] = listOf(Path(0.0, "", previous, before = null, edge = null))
         for (end in 1..code.length) {
@@ -237,15 +255,42 @@ internal class Lattice(
             }
             paths[end] = byText.values.sortedWith(compareByDescending<Path> { it.score }.thenBy { it.text }).take(BEAM)
         }
-        val best = paths[code.length]?.firstOrNull() ?: return null
-        return generateSequence(best) { it.before }.mapNotNull { it.edge }.toList().asReversed().flatMap { it.parts() }
+        val finished = paths[code.length].orEmpty()
+        if (finished.isEmpty()) return emptyList()
+        val topScore = finished.first().score
+        val eligible = finished.filter { topScore - it.score <= MAX_SENTENCE_SCORE_GAP }
+        val selected = eligible.take(limit).toMutableList()
+        val topParts = selected.first().toParts()
+        val topBoundaries = topParts.map { it.end }
+        val selectedParts = selected.mapIndexed { index, path -> if (index == 0) topParts else path.toParts() }.toMutableList()
+        if (selected.size == limit && selectedParts.all { parts -> parts.map { it.end } == topBoundaries }) {
+            val alternative = eligible.drop(limit).firstOrNull { path -> path.toParts().map { it.end } != topBoundaries }
+            if (alternative != null) selectedParts += alternative.toParts()
+        }
+        return selectedParts
     }
+
+    private fun Path.toParts(): List<SentencePart> =
+        generateSequence(this) { it.before }.mapNotNull { it.edge }.toList().asReversed().flatMap { it.parts() }
 
     /** 組句時的一句：before 和 edge 是它由哪一句加上哪一條邊而來，最後才逐個字列出。 */
     private class Path(val score: Double, val text: String, val last: String?, val before: Path?, val edge: Edge?)
 
     companion object {
-        private const val BEAM = 10
+        private const val BEAM = 16
+
+        /** 預設最多出幾條整句候選（如果拆法全部相同，會另加一條不同拆法的整句）。 */
+        const val MAX_SENTENCES = 3
+
+        /** 次選整句最多比首選低幾分；過低的多數是夾硬拆出的單碼字根，不列入候選。 */
+        private const val MAX_SENTENCE_SCORE_GAP = 5.0
+
+        /**
+         * 單碼字（例如速成的 一 m、日 a、月 b、人 o）的補償分：
+         * unigram 對數機率相加天然偏向字數越少越好，單碼字容易被前後字母吞併成雙碼字；
+         * 每個單碼步加一點補償，令單碼字和含單碼字的詞不會被過度壓低，也不致把正常雙碼字拆碎。
+         */
+        private const val SINGLE_LETTER_CODE_BONUS = 1.0
 
         /** 組句時每個碼最多用多少個字（記下過搭配的字不計）。 */
         private const val CHARACTERS_PER_CODE = 10

@@ -79,6 +79,32 @@ class SqlDictionaryTest {
     }
 
     @Test
+    fun continuousTypingHandlesOneLetterQuickCodesAndResegmentFix() {
+        val quick = EngineSettings(continuousTyping = true)
+        // 單碼補償令常見含單碼句排上首選。
+        assertEquals("十月一日", engine.candidates("jbma", quick).first { it.sentence }.text)
+        assertEquals("日日都係", engine.candidates("aajlof", quick).first { it.sentence }.text)
+        assertEquals("日日返工", engine.candidates("aayemm", quick).first { it.sentence }.text)
+        // 多條整句候選保留不同拆碼分法，例如 mybatvr 同時提供「一講開始」和「下月開始」。
+        val sentences = engine.candidates("mybatvr", quick).filter { it.sentence }
+        assertTrue(sentences.map { it.text }.toString(), "下月開始" in sentences.map { it.text })
+        // 對 mybatvr 首選「一講開始」的第一字「一」(0..1) 改拆成雙碼 my（「下」），後面即時重組出「下月開始」。
+        val firstPart = sentences.first().parts.first()
+        val resegmentMy = engine.fixResegmentChoices("mybatvr", firstPart, quick)
+        assertTrue(resegmentMy.any { it.code == "my" && it.choices.any { c -> c.text == "下" } })
+        assertEquals("下月開始", engine.candidates("mybatvr", quick, fixes = listOf(SentencePart("下", 0, 2))).first { it.sentence }.text)
+        // 對 wcmykm 首選的「下」(2..4) 改拆成單碼 m（「一」），其餘字母即時重切成 2+1+2+1。
+        val wcFirst = engine.candidates("wcmykm", quick).first { it.sentence }
+        val wcTarget = wcFirst.parts.first { it.start == 2 }
+        val resegmentM = engine.fixResegmentChoices("wcmykm", wcTarget, quick)
+        assertTrue(resegmentM.any { it.code == "m" && it.choices.any { c -> c.text == "一" } })
+        val fixedParts = engine.candidates("wcmykm", quick, fixes = listOf(SentencePart("一", 2, 3))).first { it.sentence }.parts
+        assertEquals(listOf(0 to 2, 2 to 3, 3 to 5, 5 to 6), fixedParts.map { it.start to it.end })
+        assertEquals("一", fixedParts[1].text)
+        assertEquals("一", fixedParts[3].text)
+    }
+
+    @Test
     fun quickInWindowsOrderMatchesWindows() {
         val windows = EngineSettings(sharedCodeOrder = SharedCodeOrder.Windows)
         assertEquals(listOf("伙", "你", "係", "偽", "氮", "焦", "無"), texts("of", windows).take(7))

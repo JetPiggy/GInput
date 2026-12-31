@@ -3,6 +3,8 @@ package com.jetpiggy.ginput.keyboard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.jetpiggy.ginput.settings.CustomKeycapColor
+import com.jetpiggy.ginput.settings.CustomKeycapOpacity
 import com.jetpiggy.ginput.settings.KeyboardTheme
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -58,6 +60,36 @@ class KeyboardColorsTest {
                         val minimum = if (theme == KeyboardTheme.HighContrast) check.highContrast else check.minimum
                         if (ratio < minimum) {
                             add("$theme ${if (dark) "深色" else "淺色"}：${check.name} %.2f".format(ratio))
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
+    fun everyCustomPhotoKeycapColorIsReadable() {
+        val failures = buildList {
+            for (color in CustomKeycapColor.entries) {
+                for (dark in listOf(false, true)) {
+                    val colors = customPhotoColors(dark, color, CustomKeycapOpacity.DEFAULT)
+                    val base = colors.key.copy(alpha = 1f)
+                    val fnBase = colors.functionKey.copy(alpha = 1f)
+                    val pressBase = colors.pressedKey.copy(alpha = 1f)
+                    val pairs = listOf(
+                        "label 對 key" to (colors.label to base),
+                        "label 對 functionKey" to (colors.label to fnBase),
+                        "label 對 pressedKey" to (colors.label to pressBase),
+                        "secondaryLabel 對 key" to (colors.secondaryLabel to base),
+                        "onAccent 對 accent" to (colors.onAccent to colors.accent),
+                        "onAccentSoft 對 accentSoft" to (colors.onAccentSoft to colors.accentSoft.over(base)),
+                    )
+                    for ((name, pair) in pairs) {
+                        val minRatio = if (name.startsWith("onAccent")) 3.0 else 4.5
+                        val ratio = contrast(pair.first.over(pair.second), pair.second)
+                        if (ratio < minRatio) {
+                            add("$color dark=$dark $name %.2f".format(ratio))
                         }
                     }
                 }

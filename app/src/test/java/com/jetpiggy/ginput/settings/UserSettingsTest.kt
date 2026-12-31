@@ -21,7 +21,7 @@ class UserSettingsTest {
         assertEquals(null, settings.keyboardOnScreen.splitSpace)
         assertTrue(settings.typing.smartSpaceRemoval)
         assertTrue(settings.typing.autoCapitalize)
-        assertFalse(settings.typing.engine.continuousTyping)
+        assertTrue(settings.typing.engine.continuousTyping)
         assertTrue(settings.typing.engine.englishSpelling)
         // 工具列預設有「手寫」，但未同意說明，不可以用 ML Kit（ADR 0015）。
         assertTrue(settings.handwriting)
@@ -30,12 +30,12 @@ class UserSettingsTest {
         assertFalse(settings.typing.emojiKeywords)
         assertTrue(settings.typing.englishChinese)
         assertTrue(settings.clipboardHistory)
-        assertEquals(ClipboardRetention.Hour, settings.clipboardRetention)
+        assertEquals(ClipboardRetention.Day, settings.clipboardRetention)
         assertTrue(settings.crashReports)
         assertTrue(settings.usageStats)
         assertFalse(settings.cloudNoticeAccepted)
-        assertEquals(KeyboardTheme.Default, settings.keyboard.theme)
-        assertEquals(ThemeMode.System, settings.keyboard.themeMode)
+        assertEquals(KeyboardTheme.JetPiggyCloudSea, settings.keyboard.theme)
+        assertEquals(ThemeMode.Dark, settings.keyboard.themeMode)
         assertTrue(settings.keyboard.numberRow)
         assertTrue(settings.keyboard.keyPreview)
         assertEquals(KeyVibration.System, settings.keyboard.vibration)
@@ -57,7 +57,7 @@ class UserSettingsTest {
             rememberCandidates = false,
             looseSpelling = false,
             englishSpelling = false,
-            continuousTyping = true,
+            continuousTyping = false,
             handwriting = false,
             handwritingAccepted = true,
             colloquialPriority = false,
@@ -70,10 +70,12 @@ class UserSettingsTest {
             clipboardHistory = false,
             clipboardRetention = ClipboardRetention.Week,
             keyboard = KeyboardSettings(
-                theme = KeyboardTheme.MilkTea,
+                theme = KeyboardTheme.CustomPhoto,
                 themeMode = ThemeMode.Dark,
+                customKeycapColor = CustomKeycapColor.PiggyPink,
+                customKeycapOpacity = 85,
                 height = KeyboardHeight(portrait = 110, landscape = 85),
-                labels = KeyLabels.RadicalsLarge,
+                labels = KeyLabels.RadicalsOnly,
                 numberRow = false,
                 keyPreview = false,
                 vibration = KeyVibration.Strong,
@@ -91,7 +93,7 @@ class UserSettingsTest {
         assertEquals(listOf(Scheme.Jyutping, Scheme.Quick), changed.typing.engine.schemes)
         assertFalse(changed.typing.engine.looseSpelling)
         assertFalse(changed.typing.engine.englishSpelling)
-        assertTrue(changed.typing.engine.continuousTyping)
+        assertFalse(changed.typing.engine.continuousTyping)
         assertTrue(changed.typing.emojiKeywords)
         assertFalse(changed.typing.englishChinese)
         assertFalse(changed.typing.autoCapitalize)
@@ -157,6 +159,70 @@ class UserSettingsTest {
             assertEquals(retention, SettingsPreferences.read(SettingsPreferences.write(settings)).clipboardRetention)
         }
         assertEquals(listOf(1L, 24L, 168L, null), ClipboardRetention.entries.map { it.millis?.div(60 * 60 * 1000L) })
+    }
+
+    @Test
+    fun everyKeyLabelsSurvivesStorageAndUsageStats() {
+        for (labels in KeyLabels.entries) {
+            val settings = UserSettings(keyboard = KeyboardSettings(labels = labels))
+            assertEquals(labels, SettingsPreferences.read(SettingsPreferences.write(settings)).keyboard.labels)
+        }
+        val stats = SettingsPreferences.forUsageStats(UserSettings(keyboard = KeyboardSettings(labels = KeyLabels.RadicalsOnly)))
+        assertEquals("radicals_only", stats["key_labels"])
+    }
+
+    @Test
+    fun resetMethodsRestoreDefaultsWithoutWipingConsentsOrSetup() {
+        val custom = UserSettings(
+            enabledSchemes = setOf(Scheme.Jyutping),
+            continuousTyping = false,
+            sharedCodeOrder = SharedCodeOrder.Windows,
+            spaceMode = SpaceMode.Split,
+            emojiKeywords = true,
+            clipboardRetention = ClipboardRetention.Week,
+            keyboard = KeyboardSettings(
+                theme = KeyboardTheme.CustomPhoto,
+                themeMode = ThemeMode.Dark,
+                customKeycapColor = CustomKeycapColor.SkyBlue,
+                customKeycapOpacity = 60,
+                labels = KeyLabels.RadicalsOnly,
+                numberRow = false,
+                splitKeyboard = true,
+                splitGapPercent = 35,
+                keySound = true,
+            ),
+            handwritingAccepted = true,
+            cloudNoticeAccepted = true,
+            setupDone = true,
+            whatsNewSeen = 25,
+        )
+        val schemesReset = custom.resetSchemes()
+        assertEquals(setOf(Scheme.Quick), schemesReset.enabledSchemes)
+        assertTrue(schemesReset.continuousTyping)
+        assertEquals(SpaceMode.Split, schemesReset.spaceMode)
+        assertTrue(schemesReset.handwritingAccepted)
+
+        val typingReset = custom.resetTyping()
+        assertEquals(SpaceMode.WriteEnglish, typingReset.spaceMode)
+        assertFalse(typingReset.emojiKeywords)
+        assertFalse(typingReset.keyboard.keySound)
+        assertEquals(KeyboardTheme.CustomPhoto, typingReset.keyboard.theme)
+
+        val appearanceReset = custom.resetAppearance()
+        assertEquals(KeyboardTheme.JetPiggyCloudSea, appearanceReset.keyboard.theme)
+        assertEquals(ThemeMode.Dark, appearanceReset.keyboard.themeMode)
+        assertEquals(CustomKeycapColor.Auto, appearanceReset.keyboard.customKeycapColor)
+        assertEquals(CustomKeycapOpacity.DEFAULT, appearanceReset.keyboard.customKeycapOpacity)
+        assertEquals(KeyLabels.LettersLarge, appearanceReset.keyboard.labels)
+        assertFalse(appearanceReset.keyboard.splitKeyboard)
+        assertEquals(20, appearanceReset.keyboard.splitGapPercent)
+        assertTrue(appearanceReset.keyboard.keySound)
+
+        val clipboardReset = custom.resetClipboard()
+        assertEquals(ClipboardRetention.Day, clipboardReset.clipboardRetention)
+
+        val allReset = custom.resetAll()
+        assertEquals(UserSettings(handwritingAccepted = true, cloudNoticeAccepted = true, setupDone = true, whatsNewSeen = 25), allReset)
     }
 
     @Test
@@ -250,6 +316,35 @@ class UserSettingsTest {
         val jyutping = UserSettings().withOnlyScheme(Scheme.Jyutping)
         assertEquals(listOf(Scheme.Jyutping), jyutping.typing.engine.schemes)
         assertTrue(jyutping.typing.engine.looseSpelling)
+    }
+
+    @Test
+    fun customPhotoSettingsSurviveStorageAndStayOutOfUsageStats() {
+        for (color in CustomKeycapColor.entries) {
+            val settings = UserSettings(
+                keyboard = KeyboardSettings(
+                    theme = KeyboardTheme.CustomPhoto,
+                    customKeycapColor = color,
+                    customKeycapOpacity = 80,
+                ),
+            )
+            val restored = SettingsPreferences.read(SettingsPreferences.write(settings))
+            assertEquals(color, restored.keyboard.customKeycapColor)
+            assertEquals(80, restored.keyboard.customKeycapOpacity)
+        }
+        assertEquals(50, SettingsPreferences.read(mapOf("custom_keycap_opacity" to 10)).keyboard.customKeycapOpacity)
+        assertEquals(95, SettingsPreferences.read(mapOf("custom_keycap_opacity" to 100)).keyboard.customKeycapOpacity)
+        val stats = SettingsPreferences.forUsageStats(
+            UserSettings(
+                keyboard = KeyboardSettings(
+                    theme = KeyboardTheme.CustomPhoto,
+                    customKeycapColor = CustomKeycapColor.PiggyPink,
+                    customKeycapOpacity = 80,
+                ),
+            ),
+        )
+        assertFalse("custom_keycap_color" in stats)
+        assertFalse("custom_keycap_opacity" in stats)
     }
 
     @Test

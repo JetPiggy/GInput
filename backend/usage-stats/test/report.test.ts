@@ -47,8 +47,8 @@ test("the English-Chinese dictionary is a setting and its translations a count a
 });
 
 test("split space mode and its order are accepted", () => {
-  const parsed = parseReport(report({ settings: { space_mode: "split", space_split_order: "english_left" } }), now);
-  assert.deepEqual(parsed?.settings, { space_mode: "split", space_split_order: "english_left" });
+  const parsed = parseReport(report({ settings: { space_mode: "split", space_split_order: "english_left", key_labels: "radicals_only" } }), now);
+  assert.deepEqual(parsed?.settings, { space_mode: "split", space_split_order: "english_left", key_labels: "radicals_only" });
   assert.equal(parseReport(report({ settings: { space_split_order: "middle" } }), now), null);
 });
 

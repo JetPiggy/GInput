@@ -3,18 +3,24 @@ package com.jetpiggy.ginput.keyboard
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -23,6 +29,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.annotation.DrawableRes
 import kotlin.math.abs
 
 /** 雙指朝拉開或捏合的方向移過這個距離，就先接管觸控並取消底下按鍵的按壓。 */
@@ -176,12 +183,14 @@ internal fun Modifier.splitPinchGesture(
 /**
  * 分體鍵盤的一行：左半按鍵、中間空位（gapPercent，佔整行闊度的百分比）和右半按鍵。
  * 中間空位不用最小觸控範圍並自己接住單指觸控，按到中縫不會誤觸兩旁的按鍵。
+ * 手機橫向分體時，middle 可放工具鍵（頂行）或語音輸入鍵（底行），同樣限定在自身範圍內觸控。
  */
 @Composable
 internal fun SplitKeyRow(
     gapPercent: Int,
     height: Dp = LocalKeyboardDimensions.current.rowHeight,
     bottom: Boolean = false,
+    middle: (@Composable BoxScope.() -> Unit)? = null,
     left: @Composable RowScope.() -> Unit,
     right: @Composable RowScope.() -> Unit,
 ) {
@@ -199,16 +208,53 @@ internal fun SplitKeyRow(
         }
         CompositionLocalProvider(LocalViewConfiguration provides exact) {
             Box(
-                Modifier
+                modifier = Modifier
                     .weight(gapWeight)
                     .fillMaxHeight()
                     .pointerInput(Unit) {
                         awaitEachGesture { awaitFirstDown().consume() }
                     },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                middle?.invoke(this)
+            }
         }
         Box(Modifier.weight(halfWeight)) {
             KeyRow(height = height, bottom = bottom, content = right)
+        }
+    }
+}
+
+/** 分體中縫內的小按鈕（手機橫向分體時頂行的工具鍵和底行的語音鍵），闊度收斂在中縫裏，不誤觸兩旁按鍵。 */
+@Composable
+internal fun MiddleGapButton(
+    @DrawableRes icon: Int,
+    description: String,
+    colors: KeyboardColors,
+    badge: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+    longPressLabel: String? = null,
+    onTap: () -> Unit,
+) {
+    PressableBox(
+        modifier = Modifier
+            .fillMaxHeight()
+            .widthIn(max = 44.dp)
+            .fillMaxSize()
+            .padding(horizontal = 3.dp, vertical = KeyPaddingY)
+            .keyShadow(colors.keyShadow, depth = colors.keyShadowDepth),
+        color = colors.functionKey,
+        pressedColor = colors.pressedKey,
+        description = description,
+        onTap = onTap,
+        onLongPress = onLongPress,
+        longPressLabel = longPressLabel,
+        borderColor = colors.keyBorder,
+        borderWidth = colors.keyBorderWidth,
+    ) {
+        Box {
+            KeyIcon(icon, colors.label, size = 20.dp)
+            if (badge) IconBadge(colors)
         }
     }
 }

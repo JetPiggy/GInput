@@ -1048,7 +1048,7 @@ class TypingSessionTest {
         val editor = FakeEditor()
         val session = session(editor, engine = continuousEngine())
         session.type("hivdof")
-        assertEquals(listOf("我妹你", "我"), session.candidateTexts)
+        assertEquals(listOf("我妹你", "我好你", "我"), session.candidateTexts)
         assertEquals(listOf("hivdof"), session.state.englishSuggestions)
         session.candidate("我妹你")
         assertEquals("我妹你", editor.text)
@@ -1128,7 +1128,7 @@ class TypingSessionTest {
             type("of")
             candidate("你")
         }
-        settings = TypingSettings()
+        settings = TypingSettings(engine = EngineSettings(continuousTyping = false))
         typeTwoCharacters()
         settings = TypingSettings(engine = EngineSettings(continuousTyping = true, rememberCandidates = false))
         typeTwoCharacters()
@@ -1231,6 +1231,100 @@ class TypingSessionTest {
         session.type("hi")
         assertEquals(null, session.state.characterFix)
         assertEquals("hivdofhi", session.state.composition)
+    }
+
+    @Test
+    fun fixingWithDifferentCodeLengthResegmentsTheRest() {
+        settings = continuousSettings
+        val codes = mapOf(
+            (Scheme.Quick to "wc") to listOf(entry("買", 500)),
+            (Scheme.Quick to "my") to listOf(entry("下", 2000)),
+            (Scheme.Quick to "km") to listOf(entry("左", 2000)),
+            (Scheme.Quick to "m") to listOf(entry("一", 400)),
+            (Scheme.Quick to "yk") to listOf(entry("送", 500)),
+        )
+        val engine = CandidateEngine(FakeDictionary(characters = codes))
+        val session = session(FakeEditor(), engine = engine)
+        session.type("wcmykm")
+        assertEquals("買下左", session.candidateTexts.first())
+        session.startCharacterFix(1)
+        assertEquals(SentencePart("下", 2, 4), session.state.characterFix?.part)
+        assertEquals(listOf("m"), session.state.characterFix?.resegment?.map { it.code })
+        // 選單碼「一」（codeLength = 1）：其餘字母 ykm 即時重組成「送一」。
+        session.fixCharacter("一", codeLength = 1)
+        assertEquals(null, session.state.characterFix)
+        assertEquals("買一送一", session.candidateTexts.first())
+        assertEquals(
+            listOf(SentencePart("買", 0, 2), SentencePart("一", 2, 3), SentencePart("送", 3, 5), SentencePart("一", 5, 6)),
+            session.state.candidates.first().parts,
+        )
+    }
+
+    @Test
+    fun keepOpenFixPanelAllowsFixingMultipleCharactersAndResegmenting() {
+        settings = continuousSettings
+        val codes = mapOf(
+            (Scheme.Quick to "hi") to listOf(entry("我", 1000), entry("手", 500)),
+            (Scheme.Quick to "vd") to listOf(entry("妹", 600), entry("好", 500)),
+            (Scheme.Quick to "of") to listOf(entry("你", 800), entry("他", 700)),
+        )
+        val engine = CandidateEngine(FakeDictionary(characters = codes))
+        val editor = FakeEditor()
+        val session = session(editor, engine = engine)
+        session.type("hivdof")
+        session.startCharacterFix(1, sentenceIndex = 0)
+        // keepOpen = true：改完第一個字留在面板，可直接點另一個字再改。
+        session.fixCharacter("好", codeLength = 2, keepOpen = true)
+        assertEquals("我好你", session.state.characterFix?.sentence?.joinToString("") { it.text })
+        assertEquals(SentencePart("好", 2, 4), session.state.characterFix?.part)
+        session.startCharacterFix(2)
+        assertEquals(SentencePart("你", 4, 6), session.state.characterFix?.part)
+        session.fixCharacter("他", codeLength = 2, keepOpen = true)
+        assertEquals("我好他", session.state.characterFix?.sentence?.joinToString("") { it.text })
+        session.candidate("我好他")
+        assertEquals("我好他", editor.text)
+        assertEquals(null, session.state.characterFix)
+    }
+
+    @Test
+    fun startCharacterFixCanTargetASecondarySentence() {
+        settings = continuousSettings
+        val codes = mapOf(
+            (Scheme.Quick to "hi") to listOf(entry("我", 1000)),
+            (Scheme.Quick to "vd") to listOf(entry("妹", 600), entry("好", 500)),
+            (Scheme.Quick to "of") to listOf(entry("你", 800), entry("他", 700)),
+        )
+        val engine = CandidateEngine(FakeDictionary(characters = codes))
+        val session = session(FakeEditor(), engine = engine)
+        session.type("hivdof")
+        // 第 1 條整句是「我妹你」，第 2 條是「我妹他」或「我好你」。
+        val second = session.state.candidates.filter { it.sentence }[1]
+        session.startCharacterFix(2, sentenceIndex = 1)
+        assertEquals(second.parts, session.state.characterFix?.sentence)
+        session.fixCharacter("他")
+        assertEquals(second.parts.dropLast(1).joinToString("") { it.text } + "他", session.candidateTexts.first())
+    }
+
+    @Test
+    fun resegmentingASecondarySentenceKeepsItsEarlierCharacters() {
+        settings = continuousSettings
+        val codes = mapOf(
+            (Scheme.Quick to "wc") to listOf(entry("買", 600), entry("四", 500)),
+            (Scheme.Quick to "my") to listOf(entry("下", 2000)),
+            (Scheme.Quick to "km") to listOf(entry("左", 2000)),
+            (Scheme.Quick to "m") to listOf(entry("一", 400)),
+            (Scheme.Quick to "yk") to listOf(entry("送", 500)),
+        )
+        val engine = CandidateEngine(FakeDictionary(characters = codes))
+        val session = session(FakeEditor(), engine = engine)
+        session.type("wcmykm")
+        // 首選是「買下左」，次選是「四下左」；揀次選的第 1 字「下」改拆成單碼「一」後，首字應保持「四」而非跳回「買」。
+        val sentences = session.state.candidates.filter { it.sentence }
+        val secondIndex = sentences.indexOfFirst { it.text == "四下左" }
+        assertTrue(secondIndex >= 0)
+        session.startCharacterFix(index = 1, sentenceIndex = secondIndex)
+        session.fixCharacter("一", codeLength = 1)
+        assertEquals("四一送一", session.candidateTexts.first())
     }
 
     @Test

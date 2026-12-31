@@ -39,7 +39,10 @@ class ContinuousTypingTest {
         candidates(code, settings, before).map { it.text }
 
     private fun CandidateEngine.sentence(code: String, settings: EngineSettings = on, before: String = "") =
-        candidates(code, settings, before).singleOrNull { it.sentence }?.text
+        candidates(code, settings, before).firstOrNull { it.sentence }?.text
+
+    private fun CandidateEngine.sentences(code: String, settings: EngineSettings = on, before: String = "") =
+        candidates(code, settings, before).filter { it.sentence }.map { it.text }
 
     @Test
     fun symbolCodesAreNotUsedInSentences() {
@@ -52,23 +55,26 @@ class ContinuousTypingTest {
     }
 
     @Test
-    fun offByDefault() {
-        assertEquals(emptyList<String>(), engine().texts("hivd", EngineSettings()))
+    fun onByDefaultAndCanBeTurnedOff() {
+        assertTrue(EngineSettings().continuousTyping)
+        assertEquals("我妹", engine().sentence("hivd", EngineSettings()))
+        assertEquals(emptyList<String>(), engine().texts("hivd", EngineSettings(continuousTyping = false)))
     }
 
     @Test
     fun sentenceComesFirstThenTheCharactersOfTheFirstCode() {
         val candidates = engine().candidates("hivd", on)
-        assertEquals(listOf("我妹", "我", "手", "竹"), candidates.map { it.text })
-        assertEquals(listOf(true, false, false, false), candidates.map { it.sentence })
+        // 前三句是 2+2 拆法，另保留一條拆法不同的整句（我女木，2+1+1），之後才是開頭部分的字。
+        assertEquals(listOf("我妹", "我好", "手妹", "我女木", "我", "手", "竹"), candidates.map { it.text })
+        assertEquals(listOf(true, true, true, true, false, false, false), candidates.map { it.sentence })
         // 開頭部分的字只用了前面的字母，選了就分段寫入。
-        assertEquals(listOf(4, 2, 2, 1), candidates.map { it.codeLength })
+        assertEquals(listOf(4, 4, 4, 4, 2, 2, 1), candidates.map { it.codeLength })
     }
 
     @Test
     fun charactersOfTheFirstCodeFollowTheChosenOrder() {
         val windows = on.copy(sharedCodeOrder = SharedCodeOrder.Windows)
-        assertEquals(listOf("我妹", "手", "我", "竹"), engine().texts("hivd", windows))
+        assertEquals(listOf("我妹", "我好", "手妹", "我女木", "手", "我", "竹"), engine().texts("hivd", windows))
     }
 
     @Test
@@ -76,8 +82,9 @@ class ContinuousTypingTest {
         val engine = engine(words = mapOf("我" to listOf(WordEntry("好", 300, false))))
         val candidates = engine.candidates("hivdof", on)
         assertEquals("我好你", candidates.first { it.sentence }.text)
-        assertEquals(listOf("我好你", "我好", "我", "手", "竹"), candidates.map { it.text })
-        assertEquals(4, candidates[1].codeLength)
+        val nonSentences = candidates.filterNot { it.sentence }
+        assertEquals(listOf("我好", "我", "手", "竹"), nonSentences.map { it.text })
+        assertEquals(4, nonSentences.first().codeLength)
     }
 
     @Test
@@ -193,7 +200,7 @@ class ContinuousTypingTest {
     }
 
     private fun CandidateEngine.parts(code: String, fixes: List<SentencePart> = emptyList()) =
-        candidates(code, on, fixes = fixes).singleOrNull { it.sentence }?.parts
+        candidates(code, on, fixes = fixes).firstOrNull { it.sentence }?.parts
 
     @Test
     fun sentenceListsEachCharacterWithItsLettersEvenInsideWords() {
@@ -213,7 +220,9 @@ class ContinuousTypingTest {
         val fixed = listOf(SentencePart("好", 2, 4))
         assertEquals(listOf("我", "好", "你"), engine.parts("hivdof", fixed)?.map { it.text })
         // 開頭部分的詞碰到改好的字，也不再列出。
-        assertEquals(listOf("我好你", "我", "手", "竹"), engine.candidates("hivdof", on, fixes = fixed).map { it.text })
+        val candidates = engine.candidates("hivdof", on, fixes = fixed)
+        assertEquals("我好你", candidates.first { it.sentence }.text)
+        assertEquals(listOf("我", "手", "竹"), candidates.filterNot { it.sentence }.map { it.text })
     }
 
     @Test
@@ -238,5 +247,54 @@ class ContinuousTypingTest {
         val windows = on.copy(sharedCodeOrder = SharedCodeOrder.Windows)
         val codes = quickCodes + mapOf((Scheme.Quick to "vd") to listOf(entry("好", 500, windowsRank = 1), entry("妹", 600, windowsRank = 2)))
         assertEquals(listOf("好", "妹"), engine(codes).fixChoices("hivdof", part, windows).map { it.text })
+    }
+
+    @Test
+    fun multipleSentencesKeepAnAlternativeSegmentationWhenTopThreeShareOne() {
+        // 前 3 句都用 1+2 拆法（一講 / 一遇 / 一請），分數接近的 2+1 拆法（下月）仍會保留在整句候選裏。
+        val codes = mapOf(
+            (Scheme.Quick to "m") to listOf(entry("一", 4000)),
+            (Scheme.Quick to "yb") to listOf(entry("講", 1000), entry("遇", 900), entry("請", 800)),
+            (Scheme.Quick to "my") to listOf(entry("下", 700)),
+            (Scheme.Quick to "b") to listOf(entry("月", 600)),
+        )
+        val sentences = engine(codes).sentences("myb")
+        assertEquals(listOf("一講", "一遇", "一請", "下月"), sentences)
+    }
+
+    @Test
+    fun singleLetterCodeBonusHelpsOneLetterWordBeatTwoLetterMerger() {
+        // 兩個單碼組成的詞（十月，j+b）加上單碼補償後，不會輕易被同碼的雙碼字（輪，jb）吞併。
+        val codes = mapOf(
+            (Scheme.Quick to "j") to listOf(entry("十", 300)),
+            (Scheme.Quick to "b") to listOf(entry("月", 300)),
+            (Scheme.Quick to "jb") to listOf(entry("輪", 400)),
+            (Scheme.Quick to "m") to listOf(entry("一", 1000)),
+            (Scheme.Quick to "a") to listOf(entry("日", 500)),
+        )
+        val words = mapOf(
+            "十" to listOf(WordEntry("月", 100, false)),
+            "一" to listOf(WordEntry("日", 300, false)),
+        )
+        assertEquals("十月一日", engine(codes, words).sentence("jbma"))
+    }
+
+    @Test
+    fun fixResegmentChoicesOffersOnlyLengthsThatKeepSuffixValid() {
+        val codes = mapOf(
+            (Scheme.Quick to "wc") to listOf(entry("買", 500)),
+            (Scheme.Quick to "my") to listOf(entry("下", 800)),
+            (Scheme.Quick to "km") to listOf(entry("左", 800)),
+            (Scheme.Quick to "m") to listOf(entry("一", 1000)),
+            (Scheme.Quick to "yk") to listOf(entry("送", 500)),
+        )
+        val engine = engine(codes)
+        // 「下」(2..4) 可改拆成單碼 m（「一」），因為剩下的 ykm 可拆成 yk + m。
+        val resegment = engine.fixResegmentChoices("wcmykm", SentencePart("下", 2, 4), on)
+        assertEquals(listOf("m"), resegment.map { it.code })
+        assertEquals(listOf("一"), resegment.single().choices.map { it.text })
+        // 若缺少 yk，單碼 m 後面的 ykm 拆不到，不列出改拆選項。
+        val broken = engine(codes - (Scheme.Quick to "yk"))
+        assertEquals(emptyList<ResegmentChoices>(), broken.fixResegmentChoices("wcmykm", SentencePart("下", 2, 4), on))
     }
 }

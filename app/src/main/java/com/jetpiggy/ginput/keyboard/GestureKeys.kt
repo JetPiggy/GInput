@@ -1,5 +1,6 @@
 package com.jetpiggy.ginput.keyboard
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,13 +23,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,6 +70,8 @@ internal fun RowScope.SpaceKey(
     onKey: (KeyAction) -> Unit,
     split: SplitSpaceOrder? = null,
     fixedChoice: SpaceChoice? = null,
+    /** 分體鍵盤右半邊的空白鍵：飛豬貼紙用來放小噴射雲，左半邊／一般空白鍵放「篤豬鼻」。 */
+    splitRightHalf: Boolean = false,
 ) {
     val view = LocalView.current
     val slide = LocalCursorSlide.current
@@ -82,15 +88,17 @@ internal fun RowScope.SpaceKey(
     var pressed by remember { mutableStateOf(false) }
     /** 分邊時按着的那一半。 */
     var pressedHalf by remember { mutableStateOf<SpaceChoice?>(null) }
+    val baseColor = colors.spaceKeyColor ?: colors.key
 
     Box(
         modifier = Modifier
             .weight(weight)
             .fillMaxHeight()
             .padding(horizontal = KeyPaddingX, vertical = KeyPaddingY)
-            .keyShadow(colors.keyShadow)
+            .keyShadow(colors.keyShadow, depth = colors.keyShadowDepth)
             .clip(KeyShape)
-            .background(if (pressed && split == null) colors.pressedKey else colors.key)
+            .background(if (pressed && split == null) colors.pressedKey else baseColor)
+            .keyBorder(colors)
             .then(
                 // 分邊時兩半各自是一個按鈕（SplitSpaceHalves）。
                 if (split != null) {
@@ -138,13 +146,40 @@ internal fun RowScope.SpaceKey(
             },
         contentAlignment = Alignment.Center,
     ) {
+        // 品牌主題空白鍵裝飾：飛豬貼紙印「篤豬鼻」（分體右半印小噴射雲）；飛豬雲海淺色印趴雲午睡飛豬。
+        when {
+            colors.style == KeyboardThemeStyle.JetPiggySticker -> {
+                val res = if (splitRightHalf) R.drawable.brand_kb_enter_cloud else R.drawable.brand_kb_boop_snoot
+                val artAlpha = if (split != null || fixedChoice != null) 0.42f else 1f
+                Image(
+                    painter = painterResource(res),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxHeight(if (splitRightHalf) 0.62f else 0.78f)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .alpha(artAlpha),
+                )
+            }
+            colors.style == KeyboardThemeStyle.JetPiggyCloudSea && colors.darkNavigationIcons && split == null && fixedChoice == null && !splitRightHalf -> {
+                Image(
+                    painter = painterResource(R.drawable.brand_kb_cloud_nap),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxHeight(0.84f)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .alpha(0.92f),
+                )
+            }
+        }
         when {
             split != null -> SplitSpaceHalves(split, pressedHalf, colors) { currentOnKey(KeyAction.SplitSpace(it)) }
             fixedChoice != null -> Text(
                 text = stringResource(
                     if (fixedChoice == SpaceChoice.Chinese) R.string.key_space_label_chinese else R.string.key_space_label_english,
                 ),
-                color = colors.secondaryLabel,
+                color = if (colors.style == KeyboardThemeStyle.JetPiggySticker) Color(0xFF161616) else colors.secondaryLabel,
                 style = tightText(dimensions.cornerSize),
             )
         }
@@ -175,6 +210,7 @@ private fun BoxScope.SplitSpaceHalves(
         SpaceChoice.Chinese to stringResource(R.string.key_space_chinese),
         SpaceChoice.English to stringResource(R.string.key_space_english),
     )
+    val splitTextColor = if (colors.style == KeyboardThemeStyle.JetPiggySticker) Color(0xFF161616) else colors.secondaryLabel
     Row(Modifier.fillMaxSize()) {
         for (left in listOf(true, false)) {
             val choice = split.choiceAt(left)
@@ -190,7 +226,7 @@ private fun BoxScope.SplitSpaceHalves(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(labels.getValue(choice), color = colors.secondaryLabel, style = tightText(dimensions.cornerSize))
+                Text(labels.getValue(choice), color = splitTextColor, style = tightText(dimensions.cornerSize))
             }
         }
     }
@@ -199,7 +235,7 @@ private fun BoxScope.SplitSpaceHalves(
             .align(Alignment.Center)
             .width(1.dp)
             .fillMaxHeight(SPLIT_DIVIDER_HEIGHT)
-            .background(colors.secondaryLabel.copy(alpha = SPLIT_DIVIDER_ALPHA)),
+            .background(splitTextColor.copy(alpha = SPLIT_DIVIDER_ALPHA)),
     )
 }
 
@@ -230,9 +266,10 @@ internal fun RowScope.DeleteKey(colors: KeyboardColors, weight: Float, onKey: (K
             .fillMaxHeight()
             .padding(horizontal = KeyPaddingX, vertical = KeyPaddingY)
             .onGloballyPositioned { keyLeft = it.positionInRoot().x }
-            .keyShadow(colors.keyShadow)
+            .keyShadow(colors.keyShadow, depth = colors.keyShadowDepth)
             .clip(KeyShape)
             .background(if (pressed) colors.pressedKey else colors.functionKey)
+            .keyBorder(colors)
             .clearAndSetSemantics {
                 contentDescription = description
                 role = Role.Button

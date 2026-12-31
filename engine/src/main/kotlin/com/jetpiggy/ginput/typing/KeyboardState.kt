@@ -1,10 +1,20 @@
 package com.jetpiggy.ginput.typing
 
 import com.jetpiggy.ginput.engine.Candidate
+import com.jetpiggy.ginput.engine.ResegmentChoices
 import com.jetpiggy.ginput.engine.SentencePart
 
-/** 改字時揀中的整句候選的字（part），和用同一段字母、可以換上的字（choices）。 */
-data class CharacterFixChoices(val part: SentencePart, val choices: List<Candidate>)
+/**
+ * 改字時揀中的整句候選（sentence）和其中的一個字（part）：
+ * choices 是用同一段字母、可以換上的字；
+ * resegment 是由同一個位置開始、改拆成其他碼長時可以換上的字。
+ */
+data class CharacterFixChoices(
+    val sentence: List<SentencePart>,
+    val part: SentencePart,
+    val choices: List<Candidate>,
+    val resegment: List<ResegmentChoices> = emptyList(),
+)
 
 /** 鍵盤畫面需要的狀態；TypingSession 每次變動後送出一份新的。 */
 data class KeyboardState(

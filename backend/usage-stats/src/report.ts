@@ -46,7 +46,7 @@ export const SETTINGS: Readonly<Record<string, readonly (string | boolean)[]>> =
   keyboard_height: ["compact", "standard", "tall"],
   keyboard_height_portrait: HEIGHT_PERCENTS,
   keyboard_height_landscape: HEIGHT_PERCENTS,
-  key_labels: ["letters", "radicals", "letters_only"],
+  key_labels: ["letters", "radicals", "letters_only", "radicals_only"],
   number_row: [true, false],
   key_preview: [true, false],
   key_vibration: ["system", "off", "light", "standard", "strong"],

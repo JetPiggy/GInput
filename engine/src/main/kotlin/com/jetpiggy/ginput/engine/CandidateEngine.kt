@@ -15,6 +15,9 @@ data class Candidate(
     val symbol: Boolean = false,
 )
 
+/** 改字重切分界時，同一位置改拆成另一段碼（code）可以換上的候選字。 */
+data class ResegmentChoices(val code: String, val choices: List<Candidate>)
+
 /**
  * 按設定把碼變成候選字，並在寫入中文後提供聯想。
  * canDisplay：手機字型顯示得到這個符號嗎？顯示不到的符號碼不列出。
@@ -87,7 +90,8 @@ class CandidateEngine(
         val learned = if (settings.rememberCandidates) pairs else NO_PAIRS
         val lattice = Lattice(code, tables, settings.cangjieGenerations, sentenceModel, learned, fixes)
         val previous = before.lastCharacter()?.takeIf { it.isSingleIdeograph() }
-        val sentence = lattice.bestSentence(previous) ?: return ordered
+        val sentences = lattice.bestSentences(previous)
+        if (sentences.isEmpty()) return ordered
         val scheme = schemes.first()
         val words = lattice.wordsFromStart()
             .sortedWith(compareByDescending<Lattice.Edge> { it.text.characters().size }.thenByDescending { it.score })
@@ -100,8 +104,10 @@ class CandidateEngine(
                 .map { (entry, scheme) -> Candidate(entry.character, scheme, codeLength = length) }
         }
         val (whole, partial) = ordered.partition { it.codeLength == code.length }
-        val sentenceCandidate = Candidate(sentence.joinToString("") { it.text }, scheme, code.length, sentence = true, parts = sentence)
-        return (whole + sentenceCandidate + partial + words + characters).distinctBy { it.text }
+        val sentenceCandidates = sentences.map { parts ->
+            Candidate(parts.joinToString("") { it.text }, scheme, code.length, sentence = true, parts = parts)
+        }
+        return (whole + sentenceCandidates + partial + words + characters).distinctBy { it.text }
     }
 
     /**
@@ -112,6 +118,39 @@ class CandidateEngine(
         val schemes = settings.schemes.filter { it in codeTables }
         val span = code.lowercase().substring(part.start, part.end)
         return candidates(span, settings.copy(schemes = schemes, continuousTyping = false)).filterNot { it.symbol }
+    }
+
+    /**
+     * 改字重切分界：由 part.start 開始，改拆成其他合法碼長（而且之後的字母仍然拆得到碼）時可以換上的字，
+     * 由短碼到長碼排列（例如把誤吞了單碼的雙碼切回 1 碼會排最前）。
+     */
+    fun fixResegmentChoices(
+        code: String,
+        part: SentencePart,
+        settings: EngineSettings,
+        fixes: List<SentencePart> = emptyList(),
+    ): List<ResegmentChoices> {
+        val normalized = code.lowercase()
+        val schemes = settings.schemes.filter { it in codeTables }
+        if (schemes.isEmpty() || part.start !in normalized.indices) return emptyList()
+        val tables = schemes.map { codeTables.getValue(it).value }
+        val maxCodeLength = tables.maxOf { it.maxCodeLength }
+        val currentLength = part.end - part.start
+        val learned = if (settings.rememberCandidates) pairs else NO_PAIRS
+        // 只保留在 part.start 之前已改好的字；part.start 之後的改字會因分界移動而重算。
+        val prefixFixes = fixes.filter { it.end <= part.start }
+        val lattice = Lattice(normalized, tables, settings.cangjieGenerations, sentenceModel, learned, prefixFixes)
+        val fixSettings = settings.copy(schemes = schemes, continuousTyping = false)
+        val groups = ArrayList<ResegmentChoices>()
+        for (length in 1..minOf(maxCodeLength, normalized.length - part.start)) {
+            if (length == currentLength) continue
+            val end = part.start + length
+            if (!lattice.canCompleteFrom(end)) continue
+            val span = normalized.substring(part.start, end)
+            val choices = candidates(span, fixSettings).filterNot { it.symbol }
+            if (choices.isNotEmpty()) groups += ResegmentChoices(span, choices)
+        }
+        return groups
     }
 
     /**

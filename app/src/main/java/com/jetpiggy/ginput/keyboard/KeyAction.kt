@@ -43,11 +43,11 @@ sealed interface KeyAction {
     /** 忘記記憶字，讓它回到原來的位置。 */
     data class ForgetCandidate(val text: String) : KeyAction
 
-    /** 改字：揀了整句候選的第 index 個字，候選列列出可以換上的字。 */
-    data class StartCharacterFix(val index: Int) : KeyAction
+    /** 改字：揀了整句候選的第 index 個字，列出可以換上的字和改拆碼長的選項。sentenceIndex 指定第幾條整句。 */
+    data class StartCharacterFix(val index: Int, val sentenceIndex: Int? = null) : KeyAction
 
-    /** 改字：把揀中的字換成 text。 */
-    data class FixCharacter(val text: String) : KeyAction
+    /** 改字：把揀中的字換成 text；codeLength 不同時重切分界，keepOpen 為 true 時留在逐字點按改字面板。 */
+    data class FixCharacter(val text: String, val codeLength: Int? = null, val keepOpen: Boolean = false) : KeyAction
 
     /** Emoji 面板或膚色選單裏的 Emoji；會記進「最近使用」。 */
     data class CommitEmoji(val emoji: String) : KeyAction
